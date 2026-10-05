@@ -1,0 +1,12 @@
+0, /Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaAlterViewAsSelect.json
+1293,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaAlterViewAsSelect.json
+1337,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaAlterViewAsSelectWithCommentSpaces.json
+1300,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateTableAsSelect.json
+1292,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateTableAsSelectVertexIdNoTableName.json
+1328,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateTableAsSelectWithCommentSpaces.json
+1294,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateView.json
+880,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateViewNoCreateTime.json
+1329,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaCreateViewWithCommentSpaces.json
+1621,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaInsertIntoAsSelect.json
+1622,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaMultipleInsertIntoAsSelect1.json
+1621,/Users/vinayak.marraiya/IdeaAtlasSSH/atlas/addons/impala-bridge/src/test/resources/impalaMultipleInsertIntoAsSelect2.json
