@@ -41,16 +41,8 @@ then
   exit 1
 fi
 
-if [ -z "${ATLAS_CONF:-}" ] && [ -f "${ATLAS_HOME}/conf/runtime/atlas-application.properties" ]; then
-  ATLAS_CONF="${ATLAS_HOME}/conf/runtime"
-fi
-
 # Preserve env so Docker `-e` (e.g. ATLAS_OTEL_*, ATLAS_BACKEND) reaches atlas_start.py.
-if [ -n "${ATLAS_CONF:-}" ]; then
-  su --preserve-environment atlas -c "export ATLAS_CONF=${ATLAS_CONF}; cd ${ATLAS_HOME}/bin && ./atlas_start.py"
-else
-  su --preserve-environment atlas -c "cd ${ATLAS_HOME}/bin && ./atlas_start.py"
-fi
+su --preserve-environment atlas -c "cd ${ATLAS_HOME}/bin && ./atlas_start.py"
 ATLAS_PID=$(pgrep -f 'org.apache.atlas.Atlas' | head -1)
 if [ -z "${ATLAS_PID}" ]; then
   echo "Atlas server process not found after startup" >&2
