@@ -20,11 +20,15 @@ package org.apache.atlas.repository.store.graph.v2.tasks;
 import org.apache.atlas.RequestContext;
 import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.exception.EntityNotFoundException;
+import org.apache.atlas.model.instance.AtlasEntity.Status;
 import org.apache.atlas.model.instance.AtlasRelationship;
 import org.apache.atlas.model.tasks.AtlasTask;
+import org.apache.atlas.repository.graph.GraphHelper;
 import org.apache.atlas.repository.graphdb.AtlasGraph;
+import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.repository.store.graph.AtlasRelationshipStore;
 import org.apache.atlas.repository.store.graph.v1.DeleteHandlerDelegate;
+import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.atlas.repository.store.graph.v2.EntityGraphMapper;
 import org.apache.atlas.tasks.AbstractTask;
 import org.apache.atlas.type.AtlasType;
@@ -67,6 +71,28 @@ public abstract class ClassificationTask extends AbstractTask {
         this.entityGraphMapper = entityGraphMapper;
         this.deleteDelegate    = deleteDelegate;
         this.relationshipStore = relationshipStore;
+    }
+
+    protected static boolean isEntityActiveAndExists(AtlasGraph graph, String entityGuid) {
+        if (StringUtils.isEmpty(entityGuid)) {
+            return false;
+        }
+
+        AtlasVertex vertex = AtlasGraphUtilsV2.findByGuid(graph, entityGuid);
+
+        if (vertex == null) {
+            return false;
+        }
+
+        return GraphHelper.getStatus(vertex) == Status.ACTIVE;
+    }
+
+    protected static boolean isClassificationVertexValid(AtlasGraph graph, String classificationVertexId) {
+        if (StringUtils.isEmpty(classificationVertexId)) {
+            return false;
+        }
+
+        return graph.getVertex(classificationVertexId) != null;
     }
 
     public static Map<String, Object> toParameters(String entityGuid, String classificationVertexId, String relationshipGuid, String classificationName) {
@@ -150,6 +176,14 @@ public abstract class ClassificationTask extends AbstractTask {
         RequestContext.get().setUser(userName, null);
 
         try {
+            if (!validate()) {
+                LOG.warn("Task: {}: Skipping — preconditions no longer met", getTaskGuid());
+
+                setStatus(COMPLETE);
+
+                return getStatus();
+            }
+
             run(params);
 
             setStatus(COMPLETE);
