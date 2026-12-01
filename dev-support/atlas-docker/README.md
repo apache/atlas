@@ -84,7 +84,7 @@ See also [OpenSearch session context](../opensearch-docker/OPENSEARCH_SESSION_CO
 
    Time taken to complete the build might vary (upto an hour), depending on status of `${HOME}/.m2` directory cache.
 
-   3. To install and start Atlas using Postgres as backend store (Solr index):
+   3.1. To install and start Atlas using **Postgres + Solr**:
 
       ```shell
       export ATLAS_BACKEND=postgres
@@ -95,16 +95,37 @@ See also [OpenSearch session context](../opensearch-docker/OPENSEARCH_SESSION_CO
       The Postgres overlay runs `config/init_postgres.sh` as a one-shot initialization service before Atlas starts.
       This creates the required roles, databases, and Atlas RDBMS schema.
 
-   4. To install and start Atlas using HBase as backend store (Solr index):
+   3.2. To install and start Atlas using **HBase + Solr**:
 
       ```shell
       export ATLAS_BACKEND=hbase
       export ATLAS_INDEX_BACKEND=solr
       docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-hadoop.yml up -d --wait
       ```
+   3.3. To install and start Atlas using **HBase + OpenSearch**
 
-   5. To build and start the Atlas REST notification server (`atlas-rest`), execute following commands after
-      Atlas is running from step 3 or 4 (Kafka and ZooKeeper from the Atlas stack must be up):
+      ```shell
+      export ATLAS_BACKEND=hbase
+      export ATLAS_INDEX_BACKEND=opensearch
+      export COMPOSE_PROFILES=opensearch-index
+      rm -rf ./data
+      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-hadoop.yml build
+      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-hadoop.yml up -d --wait
+      ```
+
+   3.4. To install and start Atlas using **Postgres + OpenSearch**:
+
+      ```shell
+      export ATLAS_BACKEND=postgres
+      export ATLAS_INDEX_BACKEND=opensearch
+      export COMPOSE_PROFILES=opensearch-index
+      rm -rf ./data
+      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-postgres.yml build
+      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-postgres.yml up -d --wait
+      ```
+
+   4. To build and start the Atlas REST notification server (`atlas-rest`), execute following commands after
+      executing step 3 (Kafka and ZooKeeper from the Atlas stack must be up):
 
       ```shell
       docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-rest.yml up -d --build --wait atlas-rest
@@ -126,30 +147,6 @@ See also [OpenSearch session context](../opensearch-docker/OPENSEARCH_SESSION_CO
       (`dist/apache-atlas-${ATLAS_VERSION}-rest-server.tar.gz`). Hook notifications are posted to port **41000**
       (for example `http://localhost:41000/rest/api/atlas/v2/notification/topic/{topicName}`). Use the same
       admin credentials as Atlas (`admin` / `atlasR0cks!`).
-
-   6. To install and start Atlas using **HBase + OpenSearch** (recommended for OpenSearch backend validation):
-
-      ```shell
-      export ATLAS_BACKEND=hbase
-      export ATLAS_INDEX_BACKEND=opensearch
-      export COMPOSE_PROFILES=opensearch-index
-      export BUILD_HOST_SRC=true
-      rm -rf ./data
-      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-hadoop.yml build
-      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-hadoop.yml up -d --wait
-      ```
-
-   7. To install and start Atlas using **Postgres + OpenSearch**:
-
-      ```shell
-      export ATLAS_BACKEND=postgres
-      export ATLAS_INDEX_BACKEND=opensearch
-      export COMPOSE_PROFILES=opensearch-index
-      export BUILD_HOST_SRC=true
-      rm -rf ./data
-      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-postgres.yml build
-      docker compose -f docker-compose.atlas.yml -f docker-compose.atlas-postgres.yml up -d --wait
-      ```
 
    **Verify OpenSearch + Atlas:**
 

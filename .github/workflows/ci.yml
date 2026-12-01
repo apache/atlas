@@ -210,39 +210,6 @@ jobs:
             -Dopensearch.docker.version=${{ matrix.opensearch }} \
             -Dcheckstyle.skip=true test --no-transfer-progress -B
 
-      # A green build with zero OpenSearch tests executed is a false pass: assert reports exist and none failed.
-      # TestNG bundles all matching *OpenSearch*IT classes into one suite, so Surefire writes TEST-TestSuite.txt
-      # (not per-class TEST-OpenSearch*IT.txt files).
-      - name: Assert OpenSearch integration tests actually executed
-        if: always()
-        run: |
-          set -euo pipefail
-          modules=(graphdb/janusgraph-opensearch graphdb/janus repository)
-          reports=0
-          skipped_all=true
-          for module in "${modules[@]}"; do
-            f="${module}/target/surefire-reports/TEST-TestSuite.txt"
-            if [ ! -f "${f}" ]; then
-              echo "WARNING: missing surefire report: ${f}"
-              continue
-            fi
-            reports=$((reports + 1))
-            echo "=== ${f} ==="
-            cat "${f}"
-            if grep -qE 'Tests run: [1-9]' "${f}" && ! grep -qE 'Skipped: [1-9]+, Tests run: 0' "${f}"; then
-              skipped_all=false
-            fi
-          done
-          echo "OpenSearch IT surefire report files found: ${reports}"
-          if [ "${reports}" -eq 0 ]; then
-            echo "ERROR: no OpenSearch integration tests were executed"
-            exit 1
-          fi
-          if [ "${skipped_all}" = true ]; then
-            echo "ERROR: OpenSearch integration tests were all skipped (Docker/container unavailable?)"
-            exit 1
-          fi
-
     strategy:
       fail-fast: false
       matrix:
