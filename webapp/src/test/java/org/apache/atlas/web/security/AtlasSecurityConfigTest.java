@@ -73,6 +73,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.session.RegisterSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -177,15 +178,15 @@ public class AtlasSecurityConfigTest {
                 objectProvider(mockSsoAuthenticationFilter),
                 objectProvider(mockCsrfPreventionFilter),
                 objectProvider(mockAtlasAuthenticationFilter),
+                objectProvider(mockAtlasJwtAuthWrapper),
                 mockAuthenticationProvider,
                 mockSuccessHandler,
                 mockFailureHandler,
                 mockAtlasAuthenticationEntryPoint,
                 mockConfiguration,
                 objectProvider(mockActiveServerFilter),
-                objectProvider(mockStaleTransactionCleanupFilter),
-                mockHeaderPreAuthFilter,
-                mockAtlasJwtAuthWrapper);
+                objectProvider(mockHeaderPreAuthFilter),
+                objectProvider(mockStaleTransactionCleanupFilter));
     }
 
     @Test
@@ -475,8 +476,8 @@ public class AtlasSecurityConfigTest {
         }
 
         // Verify standard filters are always added
-        verify(freshHttpSecurity, atLeastOnce()).addFilterBefore(eq(mockHeaderPreAuthFilter), any());
-        verify(freshHttpSecurity, atLeastOnce()).addFilterAfter(eq(mockSsoAuthenticationFilter), eq(AtlasHeaderPreAuthFilter.class));
+        verify(freshHttpSecurity, atLeastOnce()).addFilterBefore(eq(mockHeaderPreAuthFilter), eq(BasicAuthenticationFilter.class));
+        verify(freshHttpSecurity, atLeastOnce()).addFilterBefore(eq(mockSsoAuthenticationFilter), eq(BasicAuthenticationFilter.class));
         verify(freshHttpSecurity, atLeastOnce()).addFilterAfter(eq(mockAtlasJwtAuthWrapper), eq(AtlasKnoxSSOAuthenticationFilter.class));
         verify(freshHttpSecurity, atLeastOnce()).addFilterAfter(eq(mockStaleTransactionCleanupFilter), any());
         verify(freshHttpSecurity, atLeastOnce()).addFilterAfter(eq(mockAtlasAuthenticationFilter), any());
@@ -799,8 +800,8 @@ public class AtlasSecurityConfigTest {
 
     @Test
     public void testInjectAnnotation() throws Exception {
-        // Verify @Inject annotation on constructor
         Inject injectAnnotation = AtlasSecurityConfig.class.getDeclaredConstructor(
+                ObjectProvider.class,
                 ObjectProvider.class,
                 ObjectProvider.class,
                 ObjectProvider.class,
@@ -811,8 +812,7 @@ public class AtlasSecurityConfigTest {
                 Configuration.class,
                 ObjectProvider.class,
                 ObjectProvider.class,
-                AtlasHeaderPreAuthFilter.class,
-                AtlasJwtAuthWrapper.class
+                ObjectProvider.class
         ).getAnnotation(Inject.class);
         assertNotNull(injectAnnotation);
     }

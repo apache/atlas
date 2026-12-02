@@ -103,8 +103,6 @@ public class AtlasSecurityConfig extends org.apache.atlas.server.common.security
 
     private final boolean                      keycloakEnabled;
     private final ObjectProvider<Filter>       staleTransactionCleanupFilterProvider;
-    private final AtlasHeaderPreAuthFilter     headerPreAuthFilter;
-    private final AtlasJwtAuthWrapper          atlasJwtAuthWrapper;
 
     @Value("${keycloak.configurationFile:WEB-INF/keycloak.json}")
     private Resource keycloakConfigFileResource;
@@ -116,21 +114,19 @@ public class AtlasSecurityConfig extends org.apache.atlas.server.common.security
     public AtlasSecurityConfig(ObjectProvider<AtlasKnoxSSOAuthenticationFilter> ssoAuthenticationFilterProvider,
                                ObjectProvider<AtlasCSRFPreventionFilter> csrfPreventionFilterProvider,
                                ObjectProvider<AtlasAuthenticationFilter> atlasAuthenticationFilterProvider,
+                               ObjectProvider<AtlasJwtAuthWrapper> atlasJwtAuthWrapperProvider,
                                AtlasAuthenticationProvider authenticationProvider,
                                AtlasAuthenticationSuccessHandler successHandler,
                                AtlasAuthenticationFailureHandler failureHandler,
                                AtlasAuthenticationEntryPoint atlasAuthenticationEntryPoint,
                                Configuration configuration,
                                ObjectProvider<ActiveServerFilter> activeServerFilterProvider,
-                               @Qualifier("staleTransactionCleanupFilter") ObjectProvider<Filter> staleTransactionCleanupFilterProvider,
-                               AtlasHeaderPreAuthFilter headerPreAuthFilter,
-                               AtlasJwtAuthWrapper atlasJwtAuthWrapper) {
+                               ObjectProvider<AtlasHeaderPreAuthFilter> headerPreAuthFilterProvider,
+                               @Qualifier("staleTransactionCleanupFilter") ObjectProvider<Filter> staleTransactionCleanupFilterProvider) {
         super(ssoAuthenticationFilterProvider, csrfPreventionFilterProvider, atlasAuthenticationFilterProvider,
                 authenticationProvider, successHandler, failureHandler, atlasAuthenticationEntryPoint, configuration,
-                activeServerFilterProvider);
+                activeServerFilterProvider, atlasJwtAuthWrapperProvider, headerPreAuthFilterProvider);
         this.staleTransactionCleanupFilterProvider = staleTransactionCleanupFilterProvider;
-        this.headerPreAuthFilter                    = headerPreAuthFilter;
-        this.atlasJwtAuthWrapper                    = atlasJwtAuthWrapper;
         this.keycloakEnabled = configuration.getBoolean(AtlasAuthenticationProvider.KEYCLOAK_AUTH_METHOD, false);
     }
 
@@ -170,35 +166,12 @@ public class AtlasSecurityConfig extends org.apache.atlas.server.common.security
         addWebUiFormLogin(httpSecurity);
         addHaAndMigrationGuards(httpSecurity);
 
-        // Header auth
-        httpSecurity.addFilterBefore(headerPreAuthFilter, BasicAuthenticationFilter.class);
-
-        // Knox SSO — after header pre-auth
-        AtlasKnoxSSOAuthenticationFilter ssoAuthenticationFilter = ssoAuthenticationFilterProvider.getIfAvailable();
-        if (ssoAuthenticationFilter != null) {
-            httpSecurity.addFilterAfter(ssoAuthenticationFilter, AtlasHeaderPreAuthFilter.class);
-        }
-
-        // JWT wrapper
-        httpSecurity.addFilterAfter(atlasJwtAuthWrapper, AtlasKnoxSSOAuthenticationFilter.class);
-
-        // Stale transaction cleanup (webapp-only filter)
         Filter staleTransactionCleanupFilter = staleTransactionCleanupFilterProvider.getIfAvailable();
         if (staleTransactionCleanupFilter != null) {
             httpSecurity.addFilterAfter(staleTransactionCleanupFilter, BasicAuthenticationFilter.class);
         }
 
-        // Atlas auth filter
-        AtlasAuthenticationFilter atlasAuthenticationFilter = atlasAuthenticationFilterProvider.getIfAvailable();
-        if (atlasAuthenticationFilter != null) {
-            httpSecurity.addFilterAfter(atlasAuthenticationFilter, SecurityContextHolderAwareRequestFilter.class);
-        }
-
-        // CSRF filter
-        AtlasCSRFPreventionFilter csrfPreventionFilter = csrfPreventionFilterProvider.getIfAvailable();
-        if (csrfPreventionFilter != null && atlasAuthenticationFilter != null) {
-            httpSecurity.addFilterAfter(csrfPreventionFilter, AtlasAuthenticationFilter.class);
-        }
+        addCommonAuthFilters(httpSecurity);
 
         if (keycloakEnabled) {
             httpSecurity.logout().addLogoutHandler(keycloakLogoutHandler()).and()
