@@ -17,13 +17,16 @@
  */
 package org.apache.atlas.notification.rest.web.security;
 
+import org.apache.atlas.server.common.filters.AtlasAuthenticationEntryPoint;
 import org.apache.atlas.server.common.filters.AtlasAuthenticationFilter;
 import org.apache.atlas.server.common.filters.AtlasCSRFPreventionFilter;
 import org.apache.atlas.server.common.filters.AtlasHeaderPreAuthFilter;
 import org.apache.atlas.server.common.filters.AtlasKnoxSSOAuthenticationFilter;
+import org.apache.atlas.server.common.filters.ActiveServerFilter;
 import org.apache.atlas.server.common.security.AtlasAuthenticationFailureHandler;
 import org.apache.atlas.server.common.security.AtlasAuthenticationProvider;
 import org.apache.atlas.server.common.security.AtlasAuthenticationSuccessHandler;
+import org.apache.atlas.web.filters.AtlasJwtAuthWrapper;
 import org.apache.commons.configuration2.Configuration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
@@ -56,23 +59,21 @@ import javax.inject.Inject;
 @EnableWebSecurity
 @EnableGlobalMethodSecurity(prePostEnabled = true)
 public class AtlasSecurityConfig extends org.apache.atlas.server.common.security.AtlasSecurityConfig {
-    private final AtlasHeaderPreAuthFilter headerPreAuthFilter;
-
     @Inject
     public AtlasSecurityConfig(ObjectProvider<AtlasKnoxSSOAuthenticationFilter> ssoAuthenticationFilterProvider,
                                ObjectProvider<AtlasCSRFPreventionFilter> csrfPreventionFilterProvider,
                                ObjectProvider<AtlasAuthenticationFilter> atlasAuthenticationFilterProvider,
+                               ObjectProvider<AtlasJwtAuthWrapper> atlasJwtAuthWrapperProvider,
                                AtlasAuthenticationProvider authenticationProvider,
                                AtlasAuthenticationSuccessHandler successHandler,
                                AtlasAuthenticationFailureHandler failureHandler,
-                               org.apache.atlas.server.common.filters.AtlasAuthenticationEntryPoint atlasAuthenticationEntryPoint,
+                               AtlasAuthenticationEntryPoint atlasAuthenticationEntryPoint,
                                Configuration configuration,
-                               ObjectProvider<org.apache.atlas.server.common.filters.ActiveServerFilter> activeServerFilterProvider,
-                               AtlasHeaderPreAuthFilter headerPreAuthFilter) {
+                               ObjectProvider<ActiveServerFilter> activeServerFilterProvider,
+                               ObjectProvider<AtlasHeaderPreAuthFilter> headerPreAuthFilterProvider) {
         super(ssoAuthenticationFilterProvider, csrfPreventionFilterProvider, atlasAuthenticationFilterProvider,
                 authenticationProvider, successHandler, failureHandler, atlasAuthenticationEntryPoint, configuration,
-                activeServerFilterProvider);
-        this.headerPreAuthFilter = headerPreAuthFilter;
+                activeServerFilterProvider, atlasJwtAuthWrapperProvider, headerPreAuthFilterProvider);
     }
 
     @Override
@@ -96,6 +97,6 @@ public class AtlasSecurityConfig extends org.apache.atlas.server.common.security
     protected void configure(HttpSecurity httpSecurity) throws Exception {
         configureCommonHttpSecurity(httpSecurity);
         addHaAndMigrationGuards(httpSecurity);
-        addNotificationRestAuthFilters(httpSecurity, headerPreAuthFilter);
+        addCommonAuthFilters(httpSecurity);
     }
 }

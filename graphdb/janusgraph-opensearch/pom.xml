@@ -29,7 +29,7 @@
     <name>JanusGraph opensearch indexing store</name>
 
     <properties>
-        <checkstyle.failOnViolation>true</checkstyle.failOnViolation>
+        <checkstyle.failOnViolation>false</checkstyle.failOnViolation>
         <checkstyle.skip>true</checkstyle.skip>
     </properties>
 

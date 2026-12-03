@@ -24,6 +24,7 @@ import org.apache.atlas.server.common.filters.AtlasCSRFPreventionFilter;
 import org.apache.atlas.server.common.filters.AtlasDelegatingAuthenticationEntryPoint;
 import org.apache.atlas.server.common.filters.AtlasHeaderPreAuthFilter;
 import org.apache.atlas.server.common.filters.AtlasKnoxSSOAuthenticationFilter;
+import org.apache.atlas.web.filters.AtlasJwtAuthWrapper;
 import org.apache.atlas.server.common.filters.HeadersUtil;
 import org.apache.atlas.server.common.filters.spi.ActiveInstanceStateProvider;
 import org.apache.atlas.server.common.filters.spi.AtlasAuthenticationProviderBridge;
@@ -84,6 +85,8 @@ public abstract class AtlasSecurityConfig extends WebSecurityConfigurerAdapter {
     protected final AtlasAuthenticationEntryPoint                   atlasAuthenticationEntryPoint;
     protected final Configuration                                   configuration;
     protected final ObjectProvider<ActiveServerFilter>             activeServerFilterProvider;
+    protected final ObjectProvider<AtlasJwtAuthWrapper>           atlasJwtAuthWrapperProvider;
+    protected final ObjectProvider<AtlasHeaderPreAuthFilter>       headerPreAuthFilterProvider;
 
     @Inject
     public AtlasSecurityConfig(ObjectProvider<AtlasKnoxSSOAuthenticationFilter> ssoAuthenticationFilterProvider,
@@ -94,7 +97,9 @@ public abstract class AtlasSecurityConfig extends WebSecurityConfigurerAdapter {
                                AtlasAuthenticationFailureHandler failureHandler,
                                AtlasAuthenticationEntryPoint atlasAuthenticationEntryPoint,
                                Configuration configuration,
-                               ObjectProvider<ActiveServerFilter> activeServerFilterProvider) {
+                               ObjectProvider<ActiveServerFilter> activeServerFilterProvider,
+                               ObjectProvider<AtlasJwtAuthWrapper> atlasJwtAuthWrapperProvider,
+                               ObjectProvider<AtlasHeaderPreAuthFilter> headerPreAuthFilterProvider) {
         this.ssoAuthenticationFilterProvider       = ssoAuthenticationFilterProvider;
         this.csrfPreventionFilterProvider          = csrfPreventionFilterProvider;
         this.atlasAuthenticationFilterProvider     = atlasAuthenticationFilterProvider;
@@ -104,6 +109,8 @@ public abstract class AtlasSecurityConfig extends WebSecurityConfigurerAdapter {
         this.atlasAuthenticationEntryPoint         = atlasAuthenticationEntryPoint;
         this.configuration                         = configuration;
         this.activeServerFilterProvider            = activeServerFilterProvider;
+        this.atlasJwtAuthWrapperProvider           = atlasJwtAuthWrapperProvider;
+        this.headerPreAuthFilterProvider           = headerPreAuthFilterProvider;
     }
 
     public AuthenticationEntryPoint getAuthenticationEntryPoint() throws Exception {
@@ -179,13 +186,24 @@ public abstract class AtlasSecurityConfig extends WebSecurityConfigurerAdapter {
         }
     }
 
-    protected void addNotificationRestAuthFilters(HttpSecurity httpSecurity,
-                                            AtlasHeaderPreAuthFilter headerPreAuthFilter) throws Exception {
-        httpSecurity.addFilterBefore(headerPreAuthFilter, BasicAuthenticationFilter.class);
+    protected void addCommonAuthFilters(HttpSecurity httpSecurity) throws Exception {
+        AtlasHeaderPreAuthFilter headerPreAuthFilter = headerPreAuthFilterProvider.getIfAvailable();
+        if (headerPreAuthFilter != null) {
+            httpSecurity.addFilterBefore(headerPreAuthFilter, BasicAuthenticationFilter.class);
+        }
 
         AtlasKnoxSSOAuthenticationFilter ssoAuthenticationFilter = ssoAuthenticationFilterProvider.getIfAvailable();
         if (ssoAuthenticationFilter != null) {
-            httpSecurity.addFilterAfter(ssoAuthenticationFilter, AtlasHeaderPreAuthFilter.class);
+            httpSecurity.addFilterBefore(ssoAuthenticationFilter, BasicAuthenticationFilter.class);
+        }
+
+        AtlasJwtAuthWrapper atlasJwtAuthWrapper = atlasJwtAuthWrapperProvider.getIfAvailable();
+        if (atlasJwtAuthWrapper != null) {
+            if (ssoAuthenticationFilter != null) {
+                httpSecurity.addFilterAfter(atlasJwtAuthWrapper, AtlasKnoxSSOAuthenticationFilter.class);
+            } else {
+                httpSecurity.addFilterBefore(atlasJwtAuthWrapper, BasicAuthenticationFilter.class);
+            }
         }
 
         AtlasAuthenticationFilter atlasAuthenticationFilter = atlasAuthenticationFilterProvider.getIfAvailable();
