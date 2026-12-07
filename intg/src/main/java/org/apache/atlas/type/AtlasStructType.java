@@ -966,6 +966,57 @@ public class AtlasStructType extends AtlasType {
             return ret;
         }
 
+        /**
+         * Makes quick-search text safe to embed in an index query without changing how it searches.
+         * Only characters that let the caller change the query structure are escaped: local-params
+         * ({@code {!parser ...}}), field selectors and {@code _query_:} ({@code :}), ranges ({@code [ ] { }}),
+         * regex ({@code /}), boosts and fuzzy matching ({@code ^ ~}), and {@code !}.
+         * Wildcards, already escaped characters (for example {@code \ } and {@code \*}), quotes, parentheses,
+         * boolean operators, dots and '@' are left exactly as typed.
+         */
+        public static String escapeQuickSearchSyntax(String value) {
+            if (StringUtils.isEmpty(value)) {
+                return value;
+            }
+
+            StringBuilder sb = new StringBuilder(value.length() + 8);
+
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+
+                if (c == '\\' && i + 1 < value.length()) {
+                    sb.append(c).append(value.charAt(++i));
+
+                    continue;
+                }
+
+                if (isQuickSearchSyntaxChar(c)) {
+                    sb.append('\\');
+                }
+
+                sb.append(c);
+            }
+
+            return sb.toString();
+        }
+
+        private static boolean isQuickSearchSyntaxChar(char c) {
+            switch (c) {
+                case '{':
+                case '}':
+                case '[':
+                case ']':
+                case ':':
+                case '!':
+                case '^':
+                case '~':
+                case '/':
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public static boolean hastokenizeChar(String value) {
             if (StringUtils.isNotEmpty(value)) {
                 for (int i = 0; i < value.length(); i++) {
