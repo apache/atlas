@@ -717,4 +717,74 @@ public class AtlasSolrQueryBuilderTest {
 
         underTest.build();
     }
+
+    @Test
+    public void testEntityTypeFilterContainsOnlyProvidedTypes() {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        Set<AtlasEntityType> entityTypes = new HashSet<>();
+
+        entityTypes.add(hiveTableEntityTypeMock);
+
+        underTest.withEntityTypes(entityTypes)
+                .withIncludeSubTypes(false)
+                .withCommonIndexFieldNames(indexFieldNamesMap);
+
+        String filter = underTest.buildEntityTypeFilter();
+
+        assertTrue(filter.contains("hive_table"));
+        assertTrue(filter.contains(Constants.ENTITY_TYPE_PROPERTY_KEY + "__index"));
+    }
+
+    @Test
+    public void testEntityTypeFilterEmptyWhenNoTypes() {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        assertEquals(underTest.buildEntityTypeFilter(), null);
+    }
+
+    @Test
+    public void testPlainFreeTextIsUnchanged() throws AtlasBaseException {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        underTest.withQueryString("t");
+
+        assertEquals(underTest.build(), "+t ");
+    }
+
+    @Test
+    public void testMultiWordFreeTextKeepsTerms() throws AtlasBaseException {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        underTest.withQueryString("customer order");
+
+        assertEquals(underTest.build(), "+customer order ");
+    }
+
+    @Test
+    public void testTrailingWildcardIsPreserved() throws AtlasBaseException {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        underTest.withQueryString("customer*");
+
+        assertEquals(underTest.build(), "+customer* ");
+    }
+
+    @Test
+    public void testLeadingAndEmbeddedWildcardsAreUnchanged() throws AtlasBaseException {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        underTest.withQueryString("*test_dot_name*");
+
+        assertEquals(underTest.build(), "+*test_dot_name* ");
+    }
+
+    @Test
+    public void testEscapedSpaceAndAtSignAreUnchanged() throws AtlasBaseException {
+        AtlasSolrQueryBuilder underTest = new AtlasSolrQueryBuilder();
+
+        underTest.withQueryString("search_name_with\\ nameblank@namecluster");
+
+        assertEquals(underTest.build(), "+search_name_with\\ nameblank@namecluster ");
+    }
 }

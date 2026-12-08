@@ -144,6 +144,38 @@ public class AtlasSolrQueryBuilder {
         return queryBuilder.toString();
     }
 
+    /**
+     * Type constraint as its own clause, so it can be applied as a filter independent of the free-text query.
+     * @return the type clause, or null when this builder has no entity types
+     */
+    public String buildEntityTypeFilter() {
+        if (CollectionUtils.isEmpty(entityTypes)) {
+            return null;
+        }
+
+        StringBuilder queryBuilder = new StringBuilder();
+
+        buildForEntityType(queryBuilder);
+
+        return queryBuilder.toString();
+    }
+
+    /**
+     * Deleted-entity exclusion as its own clause, so it can be applied as a filter independent of the free-text query.
+     * @return the exclusion clause, or null when deleted entities are included
+     */
+    public String buildExcludedDeletedEntitiesFilter() throws AtlasBaseException {
+        if (!excludeDeletedEntities) {
+            return null;
+        }
+
+        StringBuilder queryBuilder = new StringBuilder();
+
+        dropDeletedEntities(queryBuilder);
+
+        return queryBuilder.toString();
+    }
+
     private void buildForEntityType(StringBuilder queryBuilder) {
         String typeIndexFieldName = indexFieldNameCache.get(Constants.ENTITY_TYPE_PROPERTY_KEY);
 
