@@ -793,7 +793,13 @@ public class EntityDiscoveryService implements AtlasDiscoveryService {
     public AtlasQuickSearchResult quickSearch(QuickSearchParameters quickSearchParameters) throws AtlasBaseException {
         String query = quickSearchParameters.getQuery();
 
-        if (StringUtils.isNotEmpty(query) && !AtlasStructType.AtlasAttribute.hastokenizeChar(query)) {
+        boolean appendWildcard = StringUtils.isNotEmpty(query) && !AtlasStructType.AtlasAttribute.hastokenizeChar(query);
+
+        // query-structure characters (local-params, field selectors, ranges, regex, ...) become plain text;
+        // wildcards, escaped spaces, dots and '@' keep their existing meaning
+        query = AtlasStructType.AtlasAttribute.escapeQuickSearchSyntax(query);
+
+        if (appendWildcard) {
             query = query + "*";
         }
 

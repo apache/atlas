@@ -18,8 +18,12 @@
 package org.apache.atlas.discovery;
 
 import org.apache.atlas.AtlasException;
+import org.apache.atlas.authorize.AtlasAuthorizationUtils;
+import org.apache.atlas.authorize.AtlasEntityAccessRequest;
+import org.apache.atlas.authorize.AtlasPrivilege;
 import org.apache.atlas.model.discovery.AtlasAggregationEntry;
 import org.apache.atlas.model.discovery.SearchParameters;
+import org.apache.atlas.model.instance.AtlasEntityHeader;
 import org.apache.atlas.repository.Constants;
 import org.apache.atlas.repository.graphdb.AggregationContext;
 import org.apache.atlas.repository.graphdb.AtlasGraph;
@@ -32,11 +36,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public class SearchAggregatorImpl implements SearchAggregator {
     private static final Logger LOG = LoggerFactory.getLogger(SearchAggregatorImpl.class);
@@ -57,10 +64,20 @@ public class SearchAggregatorImpl implements SearchAggregator {
         postProcessors.add(new ServiceTypeAggregator(searchContext.getTypeRegistry()));
 
         try {
-            AtlasGraphIndexClient graphIndexClient    = graph.getGraphIndexClient();
-            Set<AtlasEntityType>  searchForEntityType = searchContext.getEntityTypes();
+            Set<AtlasEntityType> searchForEntityType = searchContext.getEntityTypes();
 
-            Map<String, String> indexFieldNameCache = new HashMap<>();
+            AggregationTypeScope typeScope = AggregationTypeScope.forSearch(typeRegistry, searchForEntityType, searchParameters.getIncludeSubTypes(), this::canReadEntityType);
+
+            if (typeScope.noneReadable) {
+                LOG.debug("No entity types are readable for aggregation. Empty metrics will be returned.");
+
+                return Collections.emptyMap();
+            }
+
+            searchForEntityType = typeScope.entityTypes;
+
+            AtlasGraphIndexClient graphIndexClient    = graph.getGraphIndexClient();
+            Map<String, String>   indexFieldNameCache = new HashMap<>();
 
             for (String fieldName : aggregationFields) {
                 String indexFieldName = getIndexFieldNameForCommonFieldName(typeRegistry, fieldName);
@@ -80,7 +97,7 @@ public class SearchAggregatorImpl implements SearchAggregator {
             }
 
             AggregationContext aggregatorContext = new AggregationContext(queryString, searchParameters.getEntityFilters(), searchForEntityType,
-                    aggregationFields, aggregationAttributes, indexFieldNameCache, searchParameters.getExcludeDeletedEntities(), searchParameters.getIncludeSubTypes());
+                    aggregationFields, aggregationAttributes, indexFieldNameCache, searchParameters.getExcludeDeletedEntities(), typeScope.includeSubTypes);
 
             Map<String, List<AtlasAggregationEntry>> aggregatedMetrics = graphIndexClient.getAggregatedMetrics(aggregatorContext);
 
@@ -107,6 +124,115 @@ public class SearchAggregatorImpl implements SearchAggregator {
             LOG.error("Error encountered in post processing stage of aggrgation metrics collection. Empty metrics will be returned.", e);
 
             return Collections.emptyMap();
+        }
+    }
+
+    private boolean canReadEntityType(String typeName) {
+        AtlasEntityHeader header = new AtlasEntityHeader(typeName);
+
+        return AtlasAuthorizationUtils.isAccessAllowed(new AtlasEntityAccessRequest(searchContext.getTypeRegistry(), AtlasPrivilege.ENTITY_READ, header));
+    }
+
+    /**
+     * Entity types whose counts may be returned for this search.
+     * When every candidate type is readable, the original type set is kept so an untyped search stays unfiltered.
+     * When any candidate is unreadable, the returned set is only the readable types and subtypes are already expanded.
+     */
+    static final class AggregationTypeScope {
+        final Set<AtlasEntityType> entityTypes;
+        final boolean              includeSubTypes;
+        final boolean              noneReadable;
+
+        private AggregationTypeScope(Set<AtlasEntityType> entityTypes, boolean includeSubTypes, boolean noneReadable) {
+            this.entityTypes     = entityTypes;
+            this.includeSubTypes = includeSubTypes;
+            this.noneReadable    = noneReadable;
+        }
+
+        static AggregationTypeScope forSearch(AtlasTypeRegistry typeRegistry, Set<AtlasEntityType> requested, boolean includeSubTypes, Predicate<String> canReadType) {
+            boolean unrestricted = isUnrestricted(requested);
+
+            Set<String>                  namesToCheck = new HashSet<>();
+            Map<String, AtlasEntityType> typeByName   = new HashMap<>();
+
+            if (unrestricted) {
+                Collection<AtlasEntityType> allTypes = typeRegistry.getAllEntityTypes();
+
+                if (allTypes != null) {
+                    for (AtlasEntityType type : allTypes) {
+                        if (type != null && type.getTypeName() != null) {
+                            namesToCheck.add(type.getTypeName());
+                            typeByName.put(type.getTypeName(), type);
+                        }
+                    }
+                }
+            } else if (includeSubTypes) {
+                for (AtlasEntityType type : requested) {
+                    Set<String> names = type.getTypeAndAllSubTypes();
+
+                    if (CollectionUtils.isEmpty(names)) {
+                        names = Collections.singleton(type.getTypeName());
+                    }
+
+                    for (String name : names) {
+                        namesToCheck.add(name);
+
+                        AtlasEntityType resolved = typeRegistry.getEntityTypeByName(name);
+
+                        if (resolved != null) {
+                            typeByName.put(name, resolved);
+                        } else if (name.equals(type.getTypeName())) {
+                            typeByName.put(name, type);
+                        }
+                    }
+                }
+            } else {
+                for (AtlasEntityType type : requested) {
+                    namesToCheck.add(type.getTypeName());
+                    typeByName.put(type.getTypeName(), type);
+                }
+            }
+
+            boolean              anyDenied = false;
+            Set<AtlasEntityType> allowed   = new HashSet<>();
+
+            for (String typeName : namesToCheck) {
+                if (canReadType.test(typeName)) {
+                    AtlasEntityType type = typeByName.get(typeName);
+
+                    if (type != null) {
+                        allowed.add(type);
+                    }
+                } else {
+                    anyDenied = true;
+                }
+            }
+
+            if (!anyDenied) {
+                return new AggregationTypeScope(requested, includeSubTypes, false);
+            }
+
+            if (allowed.isEmpty()) {
+                return new AggregationTypeScope(Collections.emptySet(), false, true);
+            }
+
+            return new AggregationTypeScope(allowed, false, false);
+        }
+
+        private static boolean isUnrestricted(Set<AtlasEntityType> requested) {
+            if (CollectionUtils.isEmpty(requested)) {
+                return true;
+            }
+
+            String allTypesName = SearchContext.MATCH_ALL_ENTITY_TYPES.getTypeName();
+
+            for (AtlasEntityType type : requested) {
+                if (type == SearchContext.MATCH_ALL_ENTITY_TYPES || allTypesName.equals(type.getTypeName())) {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 

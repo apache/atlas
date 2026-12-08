@@ -209,6 +209,20 @@ public class AtlasJanusGraphIndexClient implements AtlasGraphIndexClient {
             solrQuery.setQuery(finalSolrQuery);
             solrQuery.setRequestHandler(FREETEXT_REQUEST_HANDLER);
 
+            String entityTypeFilter = solrQueryBuilder.buildEntityTypeFilter();
+
+            if (StringUtils.isNotEmpty(entityTypeFilter)) {
+                solrQuery.addFilterQuery(entityTypeFilter);
+            }
+
+            String deletedEntitiesFilter = solrQueryBuilder.buildExcludedDeletedEntitiesFilter();
+
+            if (StringUtils.isNotEmpty(deletedEntitiesFilter)) {
+                solrQuery.addFilterQuery(deletedEntitiesFilter);
+            }
+
+            solrQuery.setRows(0);
+
             if (CollectionUtils.isNotEmpty(aggregationCommonFields)) {
                 for (String propertyName : aggregationCommonFields) {
                     // resolve index field names for aggregation fields.

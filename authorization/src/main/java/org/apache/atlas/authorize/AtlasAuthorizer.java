@@ -80,6 +80,8 @@ public interface AtlasAuthorizer {
 
     default void scrubEntityHeader(AtlasEntityHeader entity) {
         entity.setGuid("-1");
+        // displayText is derived from the entity name; leaving it would reveal the name of an entity the caller cannot read
+        entity.setDisplayText(null);
 
         if (entity.getAttributes() != null) {
             entity.getAttributes().clear();
