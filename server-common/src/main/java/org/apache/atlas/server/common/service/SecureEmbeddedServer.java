@@ -59,7 +59,6 @@ import static org.apache.atlas.security.SecurityProperties.ATLAS_SSL_ENABLED_PRO
 import static org.apache.atlas.security.SecurityProperties.ATLAS_SSL_EXCLUDE_CIPHER_SUITES;
 import static org.apache.atlas.security.SecurityProperties.ATLAS_SSL_EXCLUDE_PROTOCOLS;
 import static org.apache.atlas.security.SecurityProperties.CLIENT_AUTH_KEY;
-import static org.apache.atlas.security.SecurityProperties.DEFATULT_TRUSTORE_FILE_LOCATION;
 import static org.apache.atlas.security.SecurityProperties.DEFAULT_CIPHER_SUITES;
 import static org.apache.atlas.security.SecurityProperties.DEFAULT_EXCLUDE_PROTOCOLS;
 import static org.apache.atlas.security.SecurityProperties.DEFAULT_KEYSTORE_FILE_LOCATION;
@@ -67,10 +66,10 @@ import static org.apache.atlas.security.SecurityProperties.KEYSTORE_FILE_KEY;
 import static org.apache.atlas.security.SecurityProperties.KEYSTORE_PASSWORD_KEY;
 import static org.apache.atlas.security.SecurityProperties.KEYSTORE_TYPE;
 import static org.apache.atlas.security.SecurityProperties.SERVER_CERT_PASSWORD_KEY;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_FILE_KEY;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_PASSWORD_KEY;
 import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_TYPE;
 import static org.apache.atlas.security.SecurityUtil.getPassword;
+import static org.apache.atlas.security.SecurityUtil.getServerTruststoreFile;
+import static org.apache.atlas.security.SecurityUtil.getServerTruststorePassword;
 
 /**
  * This is a jetty server which requires client auth via certificates.
@@ -94,19 +93,37 @@ public class SecureEmbeddedServer extends EmbeddedServer {
 
         SSLContext sslContext = getSSLContext();
 
+        SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
+        String                   serverKeystorePath = config.getString(KEYSTORE_FILE_KEY, System.getProperty(KEYSTORE_FILE_KEY, DEFAULT_KEYSTORE_FILE_LOCATION));
+        String                   serverTruststorePath = getServerTruststoreFile(config);
+
+        LOG.info("Atlas inbound TLS server keystore: {}", serverKeystorePath);
+        LOG.info("Atlas inbound TLS server truststore: {}", serverTruststorePath);
+
         if (sslContext != null) {
             SSLContext.setDefault(sslContext);
+
+            // Reuse the SSLContext Atlas has already built from the configured key/trust managers.
+            // getKeyManagers() obtains its KeyManagers via the JVM default KeyManagerFactory algorithm,
+            // which under CM single-EKU mode is "StrictEKU" (EKU-aware certificate selection). Handing
+            // this pre-built context to Jetty prevents Jetty's SslContextFactory from re-loading the
+            // keystore and re-selecting a certificate through its own SNI/alias logic. That matters for
+            // the CM "combined" keystore, which holds two entries that share the same host CN/SAN
+            // (one serverAuth, one clientAuth): Jetty's SNI selection cannot disambiguate them and ends
+            // up offering no server certificate, causing a TLS handshake_failure (Atlas UI unreachable).
+            LOG.info("Atlas inbound TLS: using pre-built SSLContext (default KeyManagerFactory algorithm: {})", ATLAS_TLS_KEYMANAGER_DEFAULT_ALGO_TYPE);
+            sslContextFactory.setSslContext(sslContext);
+        } else {
+            // Legacy path: let Jetty build the SSL stack directly from the configured keystore/truststore.
+            sslContextFactory.setKeyStorePath(serverKeystorePath);
+            sslContextFactory.setKeyStorePassword(getPassword(config, KEYSTORE_PASSWORD_KEY));
+            sslContextFactory.setKeyManagerPassword(getPassword(config, SERVER_CERT_PASSWORD_KEY));
+            sslContextFactory.setKeyStoreType(config.getString(KEYSTORE_TYPE, ATLAS_KEYSTORE_FILE_TYPE_DEFAULT));
+            sslContextFactory.setTrustStorePath(serverTruststorePath);
+            sslContextFactory.setTrustStorePassword(getServerTruststorePassword(config));
+            sslContextFactory.setTrustStoreType(config.getString(TRUSTSTORE_TYPE, ATLAS_TRUSTSTORE_FILE_TYPE_DEFAULT));
         }
 
-        SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
-
-        sslContextFactory.setKeyStoreType(config.getString(KEYSTORE_TYPE, ATLAS_KEYSTORE_FILE_TYPE_DEFAULT));
-        sslContextFactory.setKeyStorePath(config.getString(KEYSTORE_FILE_KEY, System.getProperty(KEYSTORE_FILE_KEY, DEFAULT_KEYSTORE_FILE_LOCATION)));
-        sslContextFactory.setKeyStorePassword(getPassword(config, KEYSTORE_PASSWORD_KEY));
-        sslContextFactory.setKeyManagerPassword(getPassword(config, SERVER_CERT_PASSWORD_KEY));
-        sslContextFactory.setTrustStoreType(config.getString(TRUSTSTORE_TYPE, ATLAS_TRUSTSTORE_FILE_TYPE_DEFAULT));
-        sslContextFactory.setTrustStorePath(config.getString(TRUSTSTORE_FILE_KEY, System.getProperty(TRUSTSTORE_FILE_KEY, DEFATULT_TRUSTORE_FILE_LOCATION)));
-        sslContextFactory.setTrustStorePassword(getPassword(config, TRUSTSTORE_PASSWORD_KEY));
         sslContextFactory.setWantClientAuth(config.getBoolean(CLIENT_AUTH_KEY, Boolean.getBoolean(CLIENT_AUTH_KEY)));
 
         List<Object> cipherList = config.getList(ATLAS_SSL_EXCLUDE_CIPHER_SUITES, DEFAULT_CIPHER_SUITES);
@@ -181,7 +198,10 @@ public class SecureEmbeddedServer extends EmbeddedServer {
         TrustManager[] tmList     = getTrustManagers();
         SSLContext     sslContext = null;
 
-        if (tmList != null) {
+        // Require KeyManagers as well: without them the server has no certificate to present. If they
+        // could not be built (e.g. a keystore whose key entry password the simple loader cannot
+        // recover), return null so the caller falls back to Jetty's own keystore-based SSL setup.
+        if (kmList != null && tmList != null) {
             try {
                 sslContext = SSLContext.getInstance(ATLAS_TLS_CONTEXT_ALGO_TYPE);
 
@@ -257,8 +277,8 @@ public class SecureEmbeddedServer extends EmbeddedServer {
         TrustManager[] tmList = null;
 
         try {
-            String truststoreFile    = getConfiguration().getString(TRUSTSTORE_FILE_KEY, System.getProperty(TRUSTSTORE_FILE_KEY, DEFATULT_TRUSTORE_FILE_LOCATION));
-            String trustStoreFilepwd = getPassword(getConfiguration(), TRUSTSTORE_PASSWORD_KEY);
+            String truststoreFile    = getServerTruststoreFile(getConfiguration());
+            String trustStoreFilepwd = getServerTruststorePassword(getConfiguration());
 
             if (StringUtils.isNotEmpty(truststoreFile) && StringUtils.isNotEmpty(trustStoreFilepwd)) {
                 InputStream in = null;
