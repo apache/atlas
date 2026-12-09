@@ -26,6 +26,7 @@ import org.apache.atlas.repository.graphdb.AtlasGraph;
 import org.apache.atlas.repository.store.graph.AtlasRelationshipStore;
 import org.apache.atlas.repository.store.graph.v1.DeleteHandlerDelegate;
 import org.apache.atlas.repository.store.graph.v2.EntityGraphMapper;
+import org.apache.atlas.tasks.AbstractTask;
 import org.apache.atlas.type.AtlasType;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -59,7 +60,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertTrue;
 
 public class ClassificationTaskTest {
     @Mock private AtlasGraph graph;
@@ -307,6 +310,57 @@ public class ClassificationTaskTest {
         assertEquals(result, FAILED);
     }
 
+    // ── validate() gate tests ──
+
+    @Test
+    public void testPerformSkipsRunWhenValidateReturnsFalse() throws Exception {
+        Map<String, Object> params = createValidTaskParameters();
+        when(task.getParameters()).thenReturn(params);
+        when(task.getStatus()).thenReturn(COMPLETE);
+
+        classificationTask.setValidateResult(false);
+
+        AtlasTask.Status result = classificationTask.perform();
+
+        assertEquals(result, COMPLETE);
+        assertFalse(classificationTask.isRunCalled());
+    }
+
+    @Test
+    public void testPerformCallsRunWhenValidateReturnsTrue() throws Exception {
+        Map<String, Object> params = createValidTaskParameters();
+        when(task.getParameters()).thenReturn(params);
+        when(task.getStatus()).thenReturn(COMPLETE);
+
+        classificationTask.setValidateResult(true);
+
+        AtlasTask.Status result = classificationTask.perform();
+
+        assertEquals(result, COMPLETE);
+        assertTrue(classificationTask.isRunCalled());
+    }
+
+    @Test
+    public void testPerformValidateFailDoesNotCallRun() throws Exception {
+        Map<String, Object> params = createValidTaskParameters();
+        when(task.getParameters()).thenReturn(params);
+        when(task.getStatus()).thenReturn(COMPLETE);
+
+        classificationTask.setValidateResult(false);
+
+        classificationTask.perform();
+
+        assertFalse(classificationTask.isRunCalled());
+        verify(task).setStatus(COMPLETE);
+    }
+
+    @Test
+    public void testAbstractTaskValidateDefaultReturnsTrue() {
+        AbstractTask abstractTask = new TestClassificationTask(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        assertTrue(abstractTask.validate());
+    }
+
     // Helper methods and test implementation
     private Map<String, Object> createValidTaskParameters() {
         Map<String, Object> params = new HashMap<>();
@@ -339,6 +393,8 @@ public class ClassificationTaskTest {
     // Test implementation of ClassificationTask for testing abstract methods
     private static class TestClassificationTask extends ClassificationTask {
         private boolean shouldThrowException;
+        private boolean validateResult = true;
+        private boolean runCalled;
 
         public TestClassificationTask(AtlasTask task, AtlasGraph graph, EntityGraphMapper entityGraphMapper,
                                      DeleteHandlerDelegate deleteDelegate, AtlasRelationshipStore relationshipStore) {
@@ -346,7 +402,14 @@ public class ClassificationTaskTest {
         }
 
         @Override
+        public boolean validate() {
+            return validateResult;
+        }
+
+        @Override
         protected void run(Map<String, Object> parameters) throws AtlasBaseException {
+            runCalled = true;
+
             if (shouldThrowException) {
                 throw new RuntimeException("Test exception");
             }
@@ -354,6 +417,14 @@ public class ClassificationTaskTest {
 
         public void setShouldThrowException(boolean shouldThrowException) {
             this.shouldThrowException = shouldThrowException;
+        }
+
+        public void setValidateResult(boolean validateResult) {
+            this.validateResult = validateResult;
+        }
+
+        public boolean isRunCalled() {
+            return runCalled;
         }
     }
 }
