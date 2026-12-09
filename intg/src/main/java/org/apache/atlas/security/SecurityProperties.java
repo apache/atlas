@@ -33,6 +33,12 @@ public final class SecurityProperties {
     public static final String       DEFATULT_TRUSTORE_FILE_LOCATION          = "target/atlas.keystore";
     public static final String       TRUSTSTORE_PASSWORD_KEY                  = "truststore.password";
     public static final String       TRUSTSTORE_TYPE                          = "truststore.type";
+    public static final String       SERVER_TRUSTSTORE_FILE_KEY               = "server.truststore.file";
+    public static final String       SERVER_TRUSTSTORE_PASSWORD_KEY           = "server.truststore.password";
+    public static final String       SERVER_TRUSTSTORE_TYPE                   = "server.truststore.type";
+    public static final String       CLIENT_KEYSTORE_FILE_KEY                 = "client.keystore.file";
+    public static final String       CLIENT_KEYSTORE_PASSWORD_KEY             = "client.keystore.password";
+    public static final String       CLIENT_KEYSTORE_TYPE                     = "client.keystore.type";
     public static final String       SERVER_CERT_PASSWORD_KEY                 = "password";
     public static final String       CLIENT_AUTH_KEY                          = "client.auth.enabled";
     public static final String       CERT_STORES_CREDENTIAL_PROVIDER_PATH     = "cert.stores.credential.provider.path";

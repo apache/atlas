@@ -46,9 +46,12 @@ import java.security.GeneralSecurityException;
 import java.security.PrivilegedExceptionAction;
 
 import static org.apache.atlas.security.SecurityProperties.CERT_STORES_CREDENTIAL_PROVIDER_PATH;
-import static org.apache.atlas.security.SecurityProperties.CLIENT_AUTH_KEY;
-import static org.apache.atlas.security.SecurityProperties.KEYSTORE_FILE_KEY;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_FILE_KEY;
+import static org.apache.atlas.security.SecurityProperties.CLIENT_KEYSTORE_TYPE;
+import static org.apache.atlas.security.SecurityProperties.KEYSTORE_TYPE;
+import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_TYPE;
+import static org.apache.atlas.security.SecurityUtil.getClientKeystoreFile;
+import static org.apache.atlas.security.SecurityUtil.getClientTruststoreFile;
+import static org.apache.atlas.security.SecurityUtil.isClientKeystoreConfigured;
 
 /**
  *
@@ -72,13 +75,12 @@ public class SecureClientUtils {
         File          sslClientFile = getSSLClientFile(confLocation);
 
         if (!sslClientFile.exists()) {
-            configuration.set("ssl.client.truststore.type", "jks");
-            configuration.set("ssl.client.truststore.location", clientConfig.getString(TRUSTSTORE_FILE_KEY));
+            configuration.set("ssl.client.truststore.type", clientConfig.getString(TRUSTSTORE_TYPE, "jks"));
+            configuration.set("ssl.client.truststore.location", getClientTruststoreFile(clientConfig));
 
-            if (clientConfig.getBoolean(CLIENT_AUTH_KEY, false)) {
-                // need to get client key properties
-                configuration.set("ssl.client.keystore.location", clientConfig.getString(KEYSTORE_FILE_KEY));
-                configuration.set("ssl.client.keystore.type", "jks");
+            if (isClientKeystoreConfigured(clientConfig)) {
+                configuration.set("ssl.client.keystore.location", getClientKeystoreFile(clientConfig));
+                configuration.set("ssl.client.keystore.type", clientConfig.getString(CLIENT_KEYSTORE_TYPE, clientConfig.getString(KEYSTORE_TYPE, "jks")));
             }
 
             // add the configured credential provider

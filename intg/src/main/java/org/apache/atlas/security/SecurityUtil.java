@@ -17,6 +17,7 @@
  */
 package org.apache.atlas.security;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.security.alias.CredentialProvider;
 import org.apache.hadoop.security.alias.CredentialProviderFactory;
@@ -26,6 +27,16 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 
 import static org.apache.atlas.security.SecurityProperties.CERT_STORES_CREDENTIAL_PROVIDER_PATH;
+import static org.apache.atlas.security.SecurityProperties.CLIENT_KEYSTORE_FILE_KEY;
+import static org.apache.atlas.security.SecurityProperties.CLIENT_KEYSTORE_PASSWORD_KEY;
+import static org.apache.atlas.security.SecurityProperties.DEFATULT_TRUSTORE_FILE_LOCATION;
+import static org.apache.atlas.security.SecurityProperties.DEFAULT_KEYSTORE_FILE_LOCATION;
+import static org.apache.atlas.security.SecurityProperties.KEYSTORE_FILE_KEY;
+import static org.apache.atlas.security.SecurityProperties.KEYSTORE_PASSWORD_KEY;
+import static org.apache.atlas.security.SecurityProperties.SERVER_TRUSTSTORE_FILE_KEY;
+import static org.apache.atlas.security.SecurityProperties.SERVER_TRUSTSTORE_PASSWORD_KEY;
+import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_FILE_KEY;
+import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_PASSWORD_KEY;
 
 public class SecurityUtil {
     public static final Logger LOG = LoggerFactory.getLogger(SecurityUtil.class);
@@ -80,5 +91,74 @@ public class SecurityUtil {
         }
 
         return password;
+    }
+
+    /**
+     * Truststore used to verify client certificates for inbound mTLS.
+     * Falls back to {@link SecurityProperties#TRUSTSTORE_FILE_KEY} for dual-EKU clusters.
+     */
+    public static String getServerTruststoreFile(org.apache.commons.configuration2.Configuration config) {
+        String serverTruststoreFile = config.getString(SERVER_TRUSTSTORE_FILE_KEY, null);
+
+        if (StringUtils.isNotEmpty(serverTruststoreFile)) {
+            return serverTruststoreFile;
+        }
+
+        return config.getString(TRUSTSTORE_FILE_KEY, System.getProperty(TRUSTSTORE_FILE_KEY, DEFATULT_TRUSTORE_FILE_LOCATION));
+    }
+
+    /**
+     * Truststore used for outbound TLS client connections.
+     */
+    public static String getClientTruststoreFile(org.apache.commons.configuration2.Configuration config) {
+        return config.getString(TRUSTSTORE_FILE_KEY, System.getProperty(TRUSTSTORE_FILE_KEY, DEFATULT_TRUSTORE_FILE_LOCATION));
+    }
+
+    /**
+     * Keystore used to present client identity for outbound mTLS.
+     * Falls back to {@link SecurityProperties#KEYSTORE_FILE_KEY} for dual-EKU clusters.
+     */
+    public static String getClientKeystoreFile(org.apache.commons.configuration2.Configuration config) {
+        String clientKeystoreFile = config.getString(CLIENT_KEYSTORE_FILE_KEY, null);
+
+        if (StringUtils.isNotEmpty(clientKeystoreFile)) {
+            return clientKeystoreFile;
+        }
+
+        return config.getString(KEYSTORE_FILE_KEY, System.getProperty(KEYSTORE_FILE_KEY, DEFAULT_KEYSTORE_FILE_LOCATION));
+    }
+
+    public static String getServerTruststorePassword(org.apache.commons.configuration2.Configuration config) throws IOException {
+        if (StringUtils.isNotEmpty(config.getString(SERVER_TRUSTSTORE_FILE_KEY, null))) {
+            try {
+                return getPassword(config, SERVER_TRUSTSTORE_PASSWORD_KEY);
+            } catch (IOException e) {
+                LOG.debug("Unable to load {}, falling back to {}", SERVER_TRUSTSTORE_PASSWORD_KEY, TRUSTSTORE_PASSWORD_KEY, e);
+            }
+        }
+
+        return getPassword(config, TRUSTSTORE_PASSWORD_KEY);
+    }
+
+    public static String getClientTruststorePassword(org.apache.commons.configuration2.Configuration config) throws IOException {
+        return getPassword(config, TRUSTSTORE_PASSWORD_KEY);
+    }
+
+    public static String getClientKeystorePassword(org.apache.commons.configuration2.Configuration config) throws IOException {
+        if (StringUtils.isNotEmpty(config.getString(CLIENT_KEYSTORE_FILE_KEY, null))) {
+            try {
+                return getPassword(config, CLIENT_KEYSTORE_PASSWORD_KEY);
+            } catch (IOException e) {
+                LOG.debug("Unable to load {}, falling back to {}", CLIENT_KEYSTORE_PASSWORD_KEY, KEYSTORE_PASSWORD_KEY, e);
+            }
+        }
+
+        return getPassword(config, KEYSTORE_PASSWORD_KEY);
+    }
+
+    public static boolean isClientKeystoreConfigured(org.apache.commons.configuration2.Configuration config) {
+        return StringUtils.isNotEmpty(config.getString(CLIENT_KEYSTORE_FILE_KEY, null))
+                || StringUtils.isNotEmpty(config.getString(KEYSTORE_FILE_KEY, null))
+                || config.getBoolean(SecurityProperties.CLIENT_AUTH_KEY, false);
     }
 }
