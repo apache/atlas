@@ -213,7 +213,7 @@
         <testcontainers.version>1.20.4</testcontainers.version>
         <testng.version>7.0.0</testng.version>
         <tinkerpop.version>3.7.5</tinkerpop.version>
-        <woodstox-core.version>5.0.3</woodstox-core.version>
+        <woodstox-core.version>5.4.0</woodstox-core.version>
         <zookeeper.version>3.9.2</zookeeper.version>
     </properties>
 
