@@ -33,6 +33,7 @@ import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.repository.store.graph.AtlasDefStore;
 import org.apache.atlas.type.AtlasType;
 import org.apache.atlas.type.AtlasTypeRegistry;
+import org.apache.atlas.type.AtlasTypeUtil;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -121,6 +122,10 @@ abstract class AtlasAbstractDefStoreV2<T extends AtlasBaseTypeDef> implements At
         // To validate unsupported typeDef name
         if (isInvalidTypeDefName(typeDef.getName())) {
             throw new AtlasBaseException(AtlasErrorCode.UNSUPPORTED_TYPE_NAME, typeDef.getCategory().name());
+        }
+
+        if (AtlasTypeUtil.isBuiltInType(typeDef.getName())) {
+            throw new AtlasBaseException(AtlasErrorCode.TYPE_NAME_RESERVED_FOR_BUILTIN_TYPE, typeDef.getName(), typeDef.getCategory().name());
         }
 
         try {
