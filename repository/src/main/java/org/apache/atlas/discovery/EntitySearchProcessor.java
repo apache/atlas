@@ -18,6 +18,7 @@
 package org.apache.atlas.discovery;
 
 import org.apache.atlas.SortOrder;
+import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.model.discovery.SearchParameters.FilterCriteria;
 import org.apache.atlas.repository.Constants;
 import org.apache.atlas.repository.graphdb.AtlasGraphQuery;
@@ -65,7 +66,7 @@ public class EntitySearchProcessor extends SearchProcessor {
     private       Predicate       graphQueryPredicate;
     private       Predicate       filterGraphQueryPredicate;
 
-    public EntitySearchProcessor(SearchContext context) {
+    public EntitySearchProcessor(SearchContext context) throws AtlasBaseException {
         super(context);
 
         final Set<AtlasEntityType> entityTypes           = context.getEntityTypes();

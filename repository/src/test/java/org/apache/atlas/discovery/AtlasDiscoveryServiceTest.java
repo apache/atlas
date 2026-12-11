@@ -62,6 +62,7 @@ import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.fail;
 
 @Guice(modules = TestModules.TestOnlyModule.class)
 public class AtlasDiscoveryServiceTest extends BasicTestSetup {
@@ -1421,6 +1422,42 @@ public class AtlasDiscoveryServiceTest extends BasicTestSetup {
         entity2.setAttribute("path", "cjk");
 
         entityStore.createOrUpdate(new AtlasEntityStream(new AtlasEntity.AtlasEntitiesWithExtInfo(entity2)), false);
+    }
+
+    @Test
+    public void basicSearchLikePatternExceedingLimitReturnsBadRequest() throws AtlasBaseException {
+        SearchParameters.FilterCriteria filterCriteria = getSingleFilterCondition("name", Operator.LIKE, likePatternExceedingMaxWildcards());
+        SearchParameters                params         = new SearchParameters();
+
+        params.setTypeName(HIVE_TABLE_TYPE);
+        params.setEntityFilters(filterCriteria);
+        params.setLimit(10);
+
+        try {
+            discoveryService.searchWithParameters(params);
+
+            fail("Expected AtlasBaseException for LIKE pattern limit");
+        } catch (AtlasBaseException e) {
+            assertSearchLikePatternLimitExceeded(e);
+        }
+    }
+
+    @Test
+    public void basicSearchLikeInvalidCharacterClassReturnsBadRequest() throws AtlasBaseException {
+        SearchParameters.FilterCriteria filterCriteria = getSingleFilterCondition("name", Operator.LIKE, likePatternWithInvalidCharacterClass());
+        SearchParameters                params         = new SearchParameters();
+
+        params.setTypeName(HIVE_TABLE_TYPE);
+        params.setEntityFilters(filterCriteria);
+        params.setLimit(10);
+
+        try {
+            discoveryService.searchWithParameters(params);
+
+            fail("Expected AtlasBaseException for invalid LIKE character class");
+        } catch (AtlasBaseException e) {
+            assertSearchLikeInvalidCharacterClass(e);
+        }
     }
 
     private void assertSearchProcessorWithoutMarker(SearchParameters params, int expected) throws AtlasBaseException {
