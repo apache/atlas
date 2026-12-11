@@ -31,14 +31,13 @@ import org.apache.atlas.repository.store.graph.v2.EntityImportStream;
 import org.apache.atlas.type.AtlasType;
 import org.apache.atlas.utils.AtlasJson;
 import org.apache.commons.collections.MapUtils;
-import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -246,6 +245,14 @@ public class ZipSourceDirect implements EntityImportStream {
 
             return entitiesArrayParser.next();
         } catch (IOException e) {
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ZipImportLimits.LimitExceededException) {
+                    // EntityImportStream cannot throw checked exceptions; propagate unchecked
+                    // rather than silently truncating the import at the oversized entity.
+                    throw new IllegalStateException(cause.getMessage(), e);
+                }
+            }
+
             LOG.error("moveNext failed!", e);
         }
 
@@ -257,50 +264,50 @@ public class ZipSourceDirect implements EntityImportStream {
     }
 
     private void prepareStreamForFetch() throws AtlasBaseException, IOException {
-        ZipEntry zipEntryNext = zipInputStream.getNextEntry();
+        ZipImportLimits limits       = new ZipImportLimits();
+        ZipEntry        zipEntryNext = zipInputStream.getNextEntry();
 
         if (zipEntryNext == null) {
             throw new AtlasBaseException(IMPORT_ATTEMPTING_EMPTY_ZIP, "Attempting to import empty ZIP.");
         }
 
+        limits.countEntry(zipEntryNext.getName());
+
         if (zipEntryNext.getName().equals(ZipExportFileNames.ATLAS_TYPESDEF_NAME.toEntryFileName())) {
-            String json = getJsonPayloadFromZipEntryStream(this.zipInputStream);
+            String json = new String(limits.readEntry(this.zipInputStream, zipEntryNext.getName(), null), StandardCharsets.UTF_8);
 
             this.typesDef = AtlasType.fromJson(json, AtlasTypesDef.class);
 
             zipEntryNext  = zipInputStream.getNextEntry();
+
+            if (zipEntryNext != null) {
+                limits.countEntry(zipEntryNext.getName());
+            }
         }
 
-        if (zipEntryNext.getName().equals(ZIP_ENTRY_ENTITIES)) {
-            this.entitiesArrayParser = new EntitiesArrayParser(zipInputStream);
+        if (zipEntryNext != null && zipEntryNext.getName().equals(ZIP_ENTRY_ENTITIES)) {
+            this.entitiesArrayParser = new EntitiesArrayParser(limits.boundedStream(zipInputStream, ZIP_ENTRY_ENTITIES), limits);
         } else {
             throw new AtlasBaseException(IMPORT_ATTEMPTING_EMPTY_ZIP, "Attempting to import empty ZIP. " + ZIP_ENTRY_ENTITIES + " could not be found!");
         }
     }
 
-    private String getJsonPayloadFromZipEntryStream(ZipInputStream zipInputStream) {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-
-        try {
-            IOUtils.copy(zipInputStream, bos);
-        } catch (IOException e) {
-            LOG.error("Streaming copying failed!", e);
-            return null;
-        }
-
-        return bos.toString();
-    }
-
     static class EntitiesArrayParser {
         private static final String EMPTY_OBJECT = "{}";
 
-        private final JsonFactory factory;
-        private final JsonParser  parser;
-        private       boolean     hasNext;
+        private final JsonFactory     factory;
+        private final JsonParser      parser;
+        private final ZipImportLimits limits;
+        private       boolean         hasNext;
 
         public EntitiesArrayParser(InputStream inputStream) throws IOException {
+            this(inputStream, new ZipImportLimits());
+        }
+
+        public EntitiesArrayParser(InputStream inputStream, ZipImportLimits limits) throws IOException {
             this.factory = AtlasJson.getMapper().getFactory();
             this.parser  = factory.createParser(inputStream);
+            this.limits  = limits;
 
             parseNext();
         }
@@ -313,9 +320,14 @@ public class ZipSourceDirect implements EntityImportStream {
             }
 
             if (jsonToken == JsonToken.START_OBJECT) {
-                JsonNode node = parser.readValueAsTree();
+                limits.resetEntityCounter();
 
-                return validate(node.toString());
+                JsonNode node    = parser.readValueAsTree();
+                String   payload = node.toString();
+
+                limits.checkEntitySize(payload);
+
+                return validate(payload);
             }
 
             return null;
