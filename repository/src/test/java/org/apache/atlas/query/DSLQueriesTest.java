@@ -171,6 +171,32 @@ public class DSLQueriesTest extends BasicTestSetup {
         discoveryService.searchUsingDslQuery(query, DEFAULT_LIMIT, 0);
     }
 
+    @Test
+    public void dslSearchLikePatternExceedingLimitReturnsBadRequest() throws AtlasBaseException {
+        String query = "hive_table where name like \"" + likePatternExceedingMaxWildcards() + "\"";
+
+        try {
+            discoveryService.searchUsingDslQuery(query, DEFAULT_LIMIT, 0);
+
+            fail("Expected AtlasBaseException for LIKE pattern limit");
+        } catch (AtlasBaseException e) {
+            assertSearchLikePatternLimitExceeded(e);
+        }
+    }
+
+    @Test
+    public void dslSearchLikeInvalidCharacterClassReturnsBadRequest() throws AtlasBaseException {
+        String query = "hive_table where name like \"" + likePatternWithInvalidCharacterClass() + "\"";
+
+        try {
+            discoveryService.searchUsingDslQuery(query, DEFAULT_LIMIT, 0);
+
+            fail("Expected AtlasBaseException for invalid LIKE character class");
+        } catch (AtlasBaseException e) {
+            assertSearchLikeInvalidCharacterClass(e);
+        }
+    }
+
     private void pollForData() throws InterruptedException {
         Object[][] basicVerificationQueries = new Object[][] {
                 {"hive_db", 3},
@@ -628,6 +654,7 @@ public class DSLQueriesTest extends BasicTestSetup {
                 {"hive_db where description like \"*/warehouse/*\"", 3, new ListValidator("Sales", "Reporting", "Logging")},
                 {"hive_db where description like \"/apps/warehouse/*\"", 3, new ListValidator("Sales", "Reporting", "Logging")},
                 {"hive_table where name like \"table[0-2]\"", 2, new ListValidator("table1", "table2")},
+                {"hive_table where name like \"a(a+)+$\"", 0, new ListValidator()},
         };
     }
 

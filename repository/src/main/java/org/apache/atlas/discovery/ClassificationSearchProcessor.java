@@ -18,6 +18,7 @@
 package org.apache.atlas.discovery;
 
 import org.apache.atlas.SortOrder;
+import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.model.discovery.SearchParameters.FilterCriteria;
 import org.apache.atlas.model.instance.AtlasEntity;
 import org.apache.atlas.repository.Constants;
@@ -72,7 +73,7 @@ public class ClassificationSearchProcessor extends SearchProcessor {
     // but both A and B are returned. To avoid this, we should filter the res.
     private boolean whiteSpaceFilter;
 
-    public ClassificationSearchProcessor(SearchContext context) {
+    public ClassificationSearchProcessor(SearchContext context) throws AtlasBaseException {
         super(context);
 
         final FilterCriteria               filterCriteria        = context.getSearchParameters().getTagFilters();

@@ -216,6 +216,14 @@ public class GremlinQueryComposerTest {
         verify("Table where Asset.name like \"/sales_*\"", "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"\\/sales_.*\")).dedup().limit(25).toList()");
         verify("Table where Asset.name like \"sales:*\"", "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"sales:.*\")).dedup().limit(25).toList()");
         verify("Table where Asset.name like \"table[0-9]\"", "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"table[0-9]\")).dedup().limit(25).toList()");
+        verify("Table where Asset.name like \"a(a+)+$\"",
+                "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"a\\(a\\+\\)\\+\\$\")).dedup().limit(25).toList()");
+        verify("Table where Asset.name like \"a(a+)+$*\"",
+                "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"a\\(a\\+\\)\\+\\$.*\")).dedup().limit(25).toList()");
+        verify("Table where Asset.name like \"foo.bar*\"",
+                "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"foo\\.bar.*\")).dedup().limit(25).toList()");
+        verify("Table where Asset.name like \"a***b\"",
+                "g.V().has('__typeName', 'Table').has('Asset.__s_name', org.janusgraph.core.attribute.Text.textRegex(\"a.*b\")).dedup().limit(25).toList()");
     }
 
     @Test

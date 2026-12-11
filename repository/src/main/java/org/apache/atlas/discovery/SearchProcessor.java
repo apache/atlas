@@ -27,6 +27,7 @@ import org.apache.atlas.model.discovery.SearchParameters.FilterCriteria;
 import org.apache.atlas.model.discovery.SearchParameters.FilterCriteria.Condition;
 import org.apache.atlas.model.typedef.AtlasBaseTypeDef;
 import org.apache.atlas.model.typedef.AtlasStructDef;
+import org.apache.atlas.query.IdentifierHelper;
 import org.apache.atlas.repository.Constants;
 import org.apache.atlas.repository.graph.GraphHelper;
 import org.apache.atlas.repository.graphdb.AtlasEdge;
@@ -573,7 +574,7 @@ public abstract class SearchProcessor {
         return offsetEntityVertexMap;
     }
 
-    protected void constructFilterQuery(StringBuilder indexQuery, Set<? extends AtlasStructType> structTypes, FilterCriteria filterCriteria, Set<String> indexAttributes) {
+    protected void constructFilterQuery(StringBuilder indexQuery, Set<? extends AtlasStructType> structTypes, FilterCriteria filterCriteria, Set<String> indexAttributes) throws AtlasBaseException {
         if (filterCriteria != null) {
             LOG.debug("Processing Filters");
 
@@ -601,7 +602,7 @@ public abstract class SearchProcessor {
         return ret;
     }
 
-    protected void constructGremlinFilterQuery(StringBuilder gremlinQuery, Map<String, Object> queryBindings, AtlasStructType structType, FilterCriteria filterCriteria) {
+    protected void constructGremlinFilterQuery(StringBuilder gremlinQuery, Map<String, Object> queryBindings, AtlasStructType structType, FilterCriteria filterCriteria) throws AtlasBaseException {
         if (filterCriteria != null) {
             FilterCriteria.Condition condition = filterCriteria.getCondition();
 
@@ -642,7 +643,7 @@ public abstract class SearchProcessor {
         }
     }
 
-    protected AtlasGraphQuery toGraphFilterQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> graphAttributes, AtlasGraphQuery query) {
+    protected AtlasGraphQuery toGraphFilterQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> graphAttributes, AtlasGraphQuery query) throws AtlasBaseException {
         Set<String> filterAttributes = new HashSet<>(graphAttributes);
 
         if (criteria != null) {
@@ -712,7 +713,8 @@ public abstract class SearchProcessor {
                                     innerQry.has(qualifiedName, AtlasGraphQuery.ComparisionOperator.NOT_EQUAL, attrValue);
                                     break;
                                 case LIKE:
-                                    innerQry.has(qualifiedName, AtlasGraphQuery.MatchingOperator.REGEX, attrValue);
+                                    innerQry.has(qualifiedName, AtlasGraphQuery.MatchingOperator.REGEX,
+                                            IdentifierHelper.likePatternToRegex(attrValue, false));
                                     break;
                                 case CONTAINS:
                                     innerQry.has(qualifiedName, AtlasGraphQuery.MatchingOperator.REGEX, getContainsRegex(attrValue));
@@ -750,6 +752,10 @@ public abstract class SearchProcessor {
                         }
                     }
                 } catch (AtlasBaseException e) {
+                    if (IdentifierHelper.isFatalLikePatternError(e.getAtlasErrorCode())) {
+                        throw e;
+                    }
+
                     LOG.warn(e.getMessage());
                 }
             }
@@ -892,11 +898,11 @@ public abstract class SearchProcessor {
         return ret;
     }
 
-    private String toIndexQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes, int level) {
+    private String toIndexQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes, int level) throws AtlasBaseException {
         return toIndexQuery(structTypes, criteria, indexAttributes, new StringBuilder(), level);
     }
 
-    private String toIndexQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes, StringBuilder sb, int level) {
+    private String toIndexQuery(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes, StringBuilder sb, int level) throws AtlasBaseException {
         Set<String> filterAttributes = new HashSet<>(indexAttributes);
         Condition   condition        = criteria.getCondition();
 
@@ -960,6 +966,10 @@ public abstract class SearchProcessor {
                     return EMPTY_STRING;
                 }
             } catch (AtlasBaseException e) {
+                if (IdentifierHelper.isFatalLikePatternError(e.getAtlasErrorCode())) {
+                    throw e;
+                }
+
                 LOG.warn(e.getMessage());
             }
         }
@@ -1095,11 +1105,13 @@ public abstract class SearchProcessor {
 
                     AtlasStructDef.AtlasAttributeDef def = type.getAttributeDef(attrName);
 
-                    //when wildcard search -> escape special Char, don't quote
-                    //      when  tokenized characters + index field Type TEXT -> remove wildcard '*' from query
-                    if (!isPipeSeparatedSystemAttribute(attrName)
+                    if (op == SearchParameters.Operator.LIKE) {
+                        escapeIndexQueryValue = IdentifierHelper.likePatternToRegex(attrVal, false);
+                    } else if (!isPipeSeparatedSystemAttribute(attrName)
                             && (op == SearchParameters.Operator.CONTAINS || op == SearchParameters.Operator.STARTS_WITH || op == SearchParameters.Operator.ENDS_WITH)
                             && def.getTypeName().equalsIgnoreCase(AtlasBaseTypeDef.ATLAS_TYPE_STRING)) {
+                        //when wildcard search -> escape special Char, don't quote
+                        //      when  tokenized characters + index field Type TEXT -> remove wildcard '*' from query
                         if (def.getIndexType() == null && AtlasAttribute.hastokenizeChar(attrVal)) {
                             replaceWildcardChar = true;
                         }
@@ -1124,6 +1136,10 @@ public abstract class SearchProcessor {
                 }
             }
         } catch (AtlasBaseException ex) {
+            if (IdentifierHelper.isFatalLikePatternError(ex.getAtlasErrorCode())) {
+                throw ex;
+            }
+
             LOG.warn(ex.getMessage());
         }
 
@@ -1249,7 +1265,7 @@ public abstract class SearchProcessor {
         return ret;
     }
 
-    private String toGremlinComparisonQuery(AtlasAttribute attribute, SearchParameters.Operator operator, String attrValue, Map<String, Object> queryBindings) {
+    private String toGremlinComparisonQuery(AtlasAttribute attribute, SearchParameters.Operator operator, String attrValue, Map<String, Object> queryBindings) throws AtlasBaseException {
         String bindName  = "__bind_" + queryBindings.size();
         Object bindValue = attribute.getAttributeType().getNormalizedValue(attrValue);
 
@@ -1277,6 +1293,7 @@ public abstract class SearchProcessor {
                 break;
             case LIKE:
                 queryTemplate = queryProvider.getQuery(AtlasGremlinQueryProvider.AtlasGremlinQuery.COMPARE_MATCHES);
+                bindValue     = IdentifierHelper.likePatternToRegex(attrValue, false);
                 break;
             case STARTS_WITH:
                 queryTemplate = queryProvider.getQuery(AtlasGremlinQueryProvider.AtlasGremlinQuery.COMPARE_STARTS_WITH);

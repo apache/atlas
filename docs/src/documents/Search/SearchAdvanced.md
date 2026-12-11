@@ -82,15 +82,17 @@ Example: The query in the example above can be written using a value array as sh
 {`from Table where name = ["customer_dim", "time_dim"]`}
 </SyntaxHighlighter>
 
-A condition that uses the LIKE operator, allows for filtering using wildcards like '*' or '?'.
-Example: To retrieve entity of type _Table_ whose name ends with '_dim':
+A condition that uses the LIKE operator supports glob-style wildcards, not full regular-expression syntax.
 
+Use `*` to match any sequence of characters and `?` to match a single character. Use `[...]` for simple character classes: letters, digits, underscore, and ranges such as `[0-9]`, `[a-z]`, or negated `[^0-9]` / `[!0-9]`. Arbitrary regex inside `[...]` is not allowed. Characters such as `.`, `(`, `)`, `+`, and `$` are matched literally outside classes; they are not regex operators. If `[` is not closed with `]`, it is treated as a literal bracket.
+
+LIKE patterns are converted safely before search runs. Very long patterns or too many wildcards are rejected. On STRING-indexed attributes, matching uses full-string regex; on TEXT-indexed attributes, simple alphanumeric patterns may use contains-style regex—use `*` or `?` when you need explicit wildcard behavior.
+
+Example: To retrieve entity of type _Table_ whose name ends with '_dim':
 
 <SyntaxHighlighter wrapLines={true} language="sql" style={theme.dark}>
 {`from Table where name LIKE '*_dim'`}
 </SyntaxHighlighter>
-
-Additional forms of regular expressions can also be used.
 
 Example: To retrieve _DB_ whose name starts with _R_ followed by has any 3 characters, followed by _rt_ followed by at least 1 character, followed by none or any number of characters.
 
