@@ -78,6 +78,9 @@ public enum AtlasConfiguration {
 
     LABEL_MAX_LENGTH("atlas.entity.label.max.length", 50),
     IMPORT_TEMP_DIRECTORY("atlas.import.temp.directory", ""),
+    IMPORT_ZIP_MAX_ENTRIES("atlas.import.zip.max.entries", 100000),
+    IMPORT_ZIP_MAX_ENTRY_SIZE_BYTES("atlas.import.zip.max.entry.size.bytes", 100 * 1024 * 1024),
+    IMPORT_ZIP_MAX_TOTAL_SIZE_BYTES("atlas.import.zip.max.total.size.bytes", 1024 * 1024 * 1024),
     IMPORT_ALLOWED_DIRECTORY("atlas.import.allowed.directory", ""),
     MIGRATION_IMPORT_START_POSITION("atlas.migration.import.start.position", 0),
     LINEAGE_USING_GREMLIN("atlas.lineage.query.use.gremlin", false),
