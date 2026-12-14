@@ -22,9 +22,10 @@ import Switch from "@mui/material/Switch";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
+import React from "react";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import Button from "@mui/material/Button";
+import Button, { ButtonProps } from "@mui/material/Button";
 import DialogTitle from "@mui/material/DialogTitle";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
@@ -51,7 +52,10 @@ import MuiAccordionSummary, {
   AccordionSummaryProps
 } from "@mui/material/AccordionSummary";
 import MuiAccordionDetails from "@mui/material/AccordionDetails";
+import { TooltipProps } from "@mui/material/Tooltip";
+import { SxProps, Theme } from "@mui/material/styles";
 
+/** MUI Tooltip children are typed as ReactElement; Atlas uses string/typography children widely. */
 const LightTooltip = styled(({ className, ...props }: any) => (
   <Tooltip
     sx={{ transition: "none" }}
@@ -68,58 +72,125 @@ const LightTooltip = styled(({ className, ...props }: any) => (
   }
 }));
 
-interface ButtonProps {
-  children?: any;
-  variant?: string;
-  color: string;
-  onClick: any;
-  sx?: any;
-  size?: string;
-  endIcon?: any;
-  startIcon?: any;
-  className?: string;
-  disabled?: boolean;
+
+interface OverflowTooltipProps extends Omit<TooltipProps, "children"> {
+  children: React.ReactElement;
+  wrapperSx?: SxProps<Theme>;
+  wrapperClassName?: string;
 }
+
+const OverflowTooltip = ({ title, children, wrapperSx, wrapperClassName, ...props }: OverflowTooltipProps) => {
+  const textElementRef = React.useRef<HTMLElement>(null);
+  const [tooltipOpen, setTooltipOpen] = React.useState(false);
+
+  const isElementOverflowed = React.useCallback((el: HTMLElement) => {
+    // clientWidth is an integer, which can miss subpixel overflow.
+    // getBoundingClientRect().width is fractional, catching those subpixel cases.
+    return (
+      el.scrollWidth > el.clientWidth ||
+      el.scrollWidth > el.getBoundingClientRect().width
+    );
+  }, []);
+
+  const getOverflowTargets = React.useCallback((wrapper: HTMLElement): HTMLElement[] => {
+    const targets: HTMLElement[] = [wrapper];
+    for (let i = 0; i < wrapper.children.length; i += 1) {
+      const child = wrapper.children.item(i);
+      if (child instanceof HTMLElement) {
+        targets.push(child);
+      }
+    }
+    return targets;
+  }, []);
+
+  const computeIsOverflowed = React.useCallback((): boolean => {
+    const wrapper = textElementRef.current;
+    if (!wrapper) {
+      return false;
+    }
+    return getOverflowTargets(wrapper).some((el) => isElementOverflowed(el));
+  }, [getOverflowTargets, isElementOverflowed]);
+
+  React.useLayoutEffect(() => {
+    const element = textElementRef.current;
+    if (!element) {
+      return;
+    }
+    // Re-measure on layout changes only while the tooltip is open (e.g. window resize).
+    const resizeObserver = new ResizeObserver(() => {
+      setTooltipOpen((wasOpen) => (wasOpen ? computeIsOverflowed() : false));
+    });
+    resizeObserver.observe(element);
+    getOverflowTargets(element).forEach((target) => {
+      if (target !== element) {
+        resizeObserver.observe(target);
+      }
+    });
+    return () => resizeObserver.disconnect();
+  }, [title, computeIsOverflowed, getOverflowTargets]);
+
+  const handlePointerOpen = React.useCallback(() => {
+    setTooltipOpen(computeIsOverflowed());
+  }, [computeIsOverflowed]);
+
+  const handleClose = React.useCallback(() => {
+    setTooltipOpen(false);
+  }, []);
+
+  const child = (
+    <Box
+      component="span"
+      ref={textElementRef}
+      className={wrapperClassName}
+      sx={wrapperSx}
+      onMouseEnter={handlePointerOpen}
+      onFocus={handlePointerOpen}
+      onMouseLeave={handleClose}
+      onBlur={handleClose}
+    >
+      {children}
+    </Box>
+  );
+
+  return (
+    <LightTooltip
+      title={title}
+      open={tooltipOpen}
+      onClose={handleClose}
+      disableHoverListener
+      disableFocusListener
+      disableTouchListener
+      {...props}
+    >
+      {child}
+    </LightTooltip>
+  );
+};
+
+const ButtonWrapper = styled(Box)({
+  display: "inline-flex"
+});
+
+const StyledButton = styled(Button)(({ variant }) => ({
+  fontWeight: "600",
+  letterSpacing: "0",
+  fontSize: "0.875rem",
+  cursor: "pointer",
+  minWidth: "unset",
+  ...(variant === "outlined" && { border: "1px solid #dddddd" })
+}));
 
 const CustomButton = ({
   children,
-  variant,
-  color,
-  sx: customStyles = {},
-  onClick,
-  size,
-  endIcon,
-  startIcon,
-  disabled,
+  sx,
   ...rest
-}: ButtonProps | any) => {
-  let defaultStyles = {
-    fontWeight: "600 !important",
-    letterSpacing: "0 !important",
-    fontSize: "0.875rem !important",
-    cursor: "pointer !important",
-    minWidth: "unset !important",
-    ...(variant == "outlined" && { border: "1px solid #dddddd !important" })
-  };
-
-  let mergedStyle = { ...defaultStyles, ...customStyles };
-
+}: ButtonProps) => {
   return (
-    <Box component="span" sx={{ display: 'inline-flex' }}>
-      <Button
-        variant={variant}
-        color={color}
-        sx={mergedStyle}
-        onClick={onClick}
-        size={size}
-        endIcon={endIcon}
-        startIcon={startIcon}
-        disabled={disabled}
-        {...rest}
-      >
+    <ButtonWrapper component="span">
+      <StyledButton sx={sx} {...rest}>
         {children}
-      </Button>
-    </Box>
+      </StyledButton>
+    </ButtonWrapper>
   );
 };
 
@@ -202,5 +273,6 @@ export {
   CustomButton,
   Accordion,
   AccordionSummary,
-  AccordionDetails
+  AccordionDetails,
+  OverflowTooltip
 };
