@@ -107,7 +107,6 @@
             <groupId>org.apache.atlas</groupId>
             <artifactId>atlas-intg</artifactId>
             <version>${project.version}</version>
-            <scope>provided</scope>
         </dependency>
 
         <dependency>
@@ -140,7 +139,7 @@
                         <goals>
                             <goal>copy-resources</goal>
                         </goals>
-                        <phase>validate</phase>
+                        <phase>process-resources</phase>
                         <configuration>
                             <outputDirectory>${basedir}/target/solr</outputDirectory>
                             <resources>
