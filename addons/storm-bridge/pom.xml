@@ -156,14 +156,14 @@
 
         <dependency>
             <groupId>org.apache.atlas</groupId>
-            <artifactId>storm-bridge-shim</artifactId>
+            <artifactId>atlas-plugin-classloader</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
 
         <dependency>
             <groupId>org.apache.atlas</groupId>
-            <artifactId>atlas-plugin-classloader</artifactId>
+            <artifactId>storm-bridge-shim</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>

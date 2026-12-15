@@ -160,14 +160,14 @@
 
         <dependency>
             <groupId>org.apache.atlas</groupId>
-            <artifactId>sqoop-bridge-shim</artifactId>
+            <artifactId>atlas-plugin-classloader</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
 
         <dependency>
             <groupId>org.apache.atlas</groupId>
-            <artifactId>atlas-plugin-classloader</artifactId>
+            <artifactId>sqoop-bridge-shim</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>

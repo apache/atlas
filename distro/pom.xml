@@ -278,7 +278,37 @@ atlas.graph.storage.hbase.regions-per-server=1
             <dependencies>
                 <dependency>
                     <groupId>org.apache.atlas</groupId>
+                    <artifactId>atlas-classification-updater</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
+                    <artifactId>atlas-index-repair-tool</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
+                    <artifactId>atlas-notification-analyzer</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
+                    <artifactId>atlas-plugin-classloader</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
                     <artifactId>atlas-testtools</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
+                    <artifactId>atlas-trino-extractor</artifactId>
                     <version>${project.version}</version>
                     <scope>provided</scope>
                 </dependency>
@@ -291,13 +321,19 @@ atlas.graph.storage.hbase.regions-per-server=1
                 </dependency>
                 <dependency>
                     <groupId>org.apache.atlas</groupId>
-                    <artifactId>atlas-plugin-classloader</artifactId>
+                    <artifactId>falcon-bridge-shim</artifactId>
                     <version>${project.version}</version>
                     <scope>provided</scope>
                 </dependency>
                 <dependency>
                     <groupId>org.apache.atlas</groupId>
-                    <artifactId>atlas-trino-extractor</artifactId>
+                    <artifactId>hbase-bridge</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
+                    <artifactId>hbase-bridge-shim</artifactId>
                     <version>${project.version}</version>
                     <scope>provided</scope>
                 </dependency>
@@ -327,6 +363,12 @@ atlas.graph.storage.hbase.regions-per-server=1
                 </dependency>
                 <dependency>
                     <groupId>org.apache.atlas</groupId>
+                    <artifactId>kafka-bridge</artifactId>
+                    <version>${project.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.atlas</groupId>
                     <artifactId>sqoop-bridge</artifactId>
                     <version>${project.version}</version>
                     <scope>provided</scope>
@@ -339,49 +381,7 @@ atlas.graph.storage.hbase.regions-per-server=1
                 </dependency>
                 <dependency>
                     <groupId>org.apache.atlas</groupId>
-                    <artifactId>hbase-bridge</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>hbase-bridge-shim</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>kafka-bridge</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>falcon-bridge-shim</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
                     <artifactId>storm-bridge-shim</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>atlas-classification-updater</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>atlas-notification-analyzer</artifactId>
-                    <version>${project.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.atlas</groupId>
-                    <artifactId>atlas-index-repair-tool</artifactId>
                     <version>${project.version}</version>
                     <scope>provided</scope>
                 </dependency>

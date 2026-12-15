@@ -47,6 +47,12 @@
             <artifactId>junit</artifactId>
             <version>${junit.version}</version>
         </dependency>
+
+        <dependency>
+            <groupId>org.apache.atlas</groupId>
+            <artifactId>atlas-intg</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- LocalSolrRunner Dependency-->
         <dependency>
             <groupId>org.apache.solr</groupId>
@@ -101,12 +107,6 @@
             <groupId>org.testng</groupId>
             <artifactId>testng</artifactId>
             <scope>compile</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>org.apache.atlas</groupId>
-            <artifactId>atlas-intg</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <dependency>
