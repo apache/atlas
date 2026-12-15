@@ -45,16 +45,12 @@ import java.security.SecureRandom;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
 
-import static org.apache.atlas.security.SecurityProperties.CERT_STORES_CREDENTIAL_PROVIDER_PATH;
-import static org.apache.atlas.security.SecurityProperties.DEFATULT_TRUSTORE_FILE_LOCATION;
-import static org.apache.atlas.security.SecurityProperties.DEFAULT_KEYSTORE_FILE_LOCATION;
-import static org.apache.atlas.security.SecurityProperties.KEYSTORE_FILE_KEY;
-import static org.apache.atlas.security.SecurityProperties.KEYSTORE_PASSWORD_KEY;
 import static org.apache.atlas.security.SecurityProperties.KEYSTORE_TYPE;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_FILE_KEY;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_PASSWORD_KEY;
 import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_TYPE;
-import static org.apache.atlas.security.SecurityUtil.getPassword;
+import static org.apache.atlas.security.SecurityUtil.getClientKeystoreFile;
+import static org.apache.atlas.security.SecurityUtil.getClientKeystorePassword;
+import static org.apache.atlas.security.SecurityUtil.getClientTruststoreFile;
+import static org.apache.atlas.security.SecurityUtil.getClientTruststorePassword;
 
 public class SSLUtil {
     private static final Logger LOG = LoggerFactory.getLogger(SSLUtil.class);
@@ -105,8 +101,8 @@ public class SSLUtil {
         KeyManager[] kmList = null;
 
         try {
-            String keyStoreFile    = getConfiguration().getString(KEYSTORE_FILE_KEY, System.getProperty(KEYSTORE_FILE_KEY, DEFAULT_KEYSTORE_FILE_LOCATION));
-            String keyStoreFilepwd = getPassword(getConfiguration(), KEYSTORE_PASSWORD_KEY, CERT_STORES_CREDENTIAL_PROVIDER_PATH);
+            String keyStoreFile    = getClientKeystoreFile(getConfiguration());
+            String keyStoreFilepwd = getClientKeystorePassword(getConfiguration());
 
             if (StringUtils.isNotEmpty(keyStoreFile) && StringUtils.isNotEmpty(keyStoreFilepwd)) {
                 InputStream in = null;
@@ -158,8 +154,8 @@ public class SSLUtil {
         TrustManager[] tmList = null;
 
         try {
-            String truststoreFile    = getConfiguration().getString(TRUSTSTORE_FILE_KEY, System.getProperty(TRUSTSTORE_FILE_KEY, DEFATULT_TRUSTORE_FILE_LOCATION));
-            String trustStoreFilepwd = getPassword(getConfiguration(), TRUSTSTORE_PASSWORD_KEY, CERT_STORES_CREDENTIAL_PROVIDER_PATH);
+            String truststoreFile    = getClientTruststoreFile(getConfiguration());
+            String trustStoreFilepwd = getClientTruststorePassword(getConfiguration());
 
             if (StringUtils.isNotEmpty(truststoreFile) && StringUtils.isNotEmpty(trustStoreFilepwd)) {
                 InputStream in = null;
