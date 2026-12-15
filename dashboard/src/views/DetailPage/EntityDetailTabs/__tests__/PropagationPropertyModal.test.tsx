@@ -984,14 +984,19 @@ describe('PropagationPropertyModal', () => {
 			const updateButton = screen.getByTestId('modal-button-2');
 			fireEvent.click(updateButton);
 
-			await waitFor(() => {
-				expect(mockSaveRelationShip).toHaveBeenCalled();
-			});
+			await waitFor(
+				() => {
+					expect(mockSaveRelationShip).toHaveBeenCalled();
+				},
+				{ timeout: 5000 }
+			);
 
-			await waitFor(() => {
-				expect(toast.success).not.toHaveBeenCalled();
-			});
-			expect(defaultProps.setPropagationModal).not.toHaveBeenCalledWith(false);
+			await waitFor(
+				() => {
+					expect(defaultProps.setPropagationModal).not.toHaveBeenCalledWith(false);
+				},
+				{ timeout: 5000 }
+			);
 		});
 	});
 

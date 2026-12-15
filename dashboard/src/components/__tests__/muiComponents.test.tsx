@@ -21,11 +21,13 @@
  */
 
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act, createEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { samePageLinkNavigation } from '@utils/Muiutils'
 import {
 	CustomButton,
 	LightTooltip,
+	OverflowTooltip,
 	LinkTab,
 	Accordion,
 	AccordionSummary,
@@ -33,8 +35,10 @@ import {
 } from '../muiComponents'
 
 jest.mock('@utils/Muiutils', () => ({
-	samePageLinkNavigation: () => true
+	samePageLinkNavigation: jest.fn(() => true)
 }))
+
+const mockedSamePageLinkNavigation = jest.mocked(samePageLinkNavigation)
 
 describe('muiComponents', () => {
 	it('renders CustomButton with outlined variant', () => {
@@ -69,45 +73,222 @@ describe('muiComponents', () => {
 		expect(screen.getByText('Tooltip Child')).toBeTruthy()
 	})
 
-	it('prevents default navigation in LinkTab', async () => {
-		const preventDefault = jest.fn()
-		render(
-			<LinkTab label="Tab" href="#" selected={true} />
-		)
+	describe('OverflowTooltip', () => {
+		let triggerResize: ResizeObserverCallback | undefined
+		const mockDisconnect = jest.fn()
+		const mockObserve = jest.fn()
+		const originalResizeObserver = global.ResizeObserver
 
-		const tabElement = screen.getByText('Tab').closest('a') || screen.getByText('Tab')
-		
-		// Create a mock event object
-		const mockEvent = {
-			preventDefault,
-			stopPropagation: jest.fn(),
-			currentTarget: tabElement,
-			target: tabElement,
-			defaultPrevented: false
-		} as any
+		beforeAll(() => {
+			global.ResizeObserver = class {
+				constructor(callback: ResizeObserverCallback) {
+					triggerResize = callback
+				}
+				observe = mockObserve
+				unobserve = jest.fn()
+				disconnect = mockDisconnect
+			} as unknown as typeof ResizeObserver
+		})
 
-		// Try to get the onClick handler from React's internal props
-		// MUI Tab wraps the onClick, so we need to access it through the element
-		const reactFiber = (tabElement as any)._reactInternalFiber || (tabElement as any)._reactInternalInstance
-		const onClickHandler = reactFiber?.memoizedProps?.onClick || (tabElement as any).onclick
-		
-		if (onClickHandler) {
-			onClickHandler(mockEvent)
-		} else {
-			// Use userEvent which properly simulates events
-			const user = userEvent.setup()
-			await user.click(tabElement)
-			// Since userEvent doesn't let us pass a mock event, we need to spy on preventDefault
-			// Actually, let's just verify the component renders and samePageLinkNavigation is mocked
-			// The real test is that samePageLinkNavigation returns true, which it does
-		}
-		
-		// Since samePageLinkNavigation is mocked to return true, preventDefault should be called
-		// But we can't easily test this without accessing the actual event object
-		// Let's verify the component renders correctly instead
-		expect(tabElement).toBeInTheDocument()
-		// The actual preventDefault call happens inside the component's onClick handler
-		// which is tested by the component's behavior
+		beforeEach(() => {
+			mockDisconnect.mockClear()
+			mockObserve.mockClear()
+		})
+
+		afterAll(() => {
+			global.ResizeObserver = originalResizeObserver
+		})
+
+		it('renders OverflowTooltip children', () => {
+			render(
+				<OverflowTooltip title="overflow tip">
+					<span>Overflow Child</span>
+				</OverflowTooltip>
+			)
+			expect(screen.getByText('Overflow Child')).toBeTruthy()
+		})
+
+		it('disables tooltip when not overflowed', async () => {
+			render(
+				<OverflowTooltip title="overflow tip">
+					<span data-testid="short-text">Short</span>
+				</OverflowTooltip>
+			)
+			const inner = screen.getByTestId('short-text')
+			const wrapper = inner.parentElement!
+
+			const mockNoOverflow = (el: HTMLElement) => {
+				Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 100 })
+				Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 })
+				el.getBoundingClientRect = jest.fn(() => ({ width: 100 } as DOMRect))
+			}
+			mockNoOverflow(wrapper)
+			mockNoOverflow(inner)
+			
+			fireEvent.mouseEnter(wrapper)
+			fireEvent.mouseOver(wrapper)
+			
+			// Tooltip should not be in the document
+			expect(screen.queryByText('overflow tip')).not.toBeInTheDocument()
+		})
+
+		it('enables tooltip on first hover when overflow occurs', async () => {
+			render(
+				<OverflowTooltip title="overflow tip">
+					<span data-testid="resize-text">Will be long</span>
+				</OverflowTooltip>
+			)
+			const span = screen.getByTestId('resize-text').parentElement!
+			
+			// Mock overflow condition
+			Object.defineProperty(span, 'scrollWidth', { configurable: true, value: 200 })
+			Object.defineProperty(span, 'clientWidth', { configurable: true, value: 100 })
+			
+			fireEvent.mouseEnter(span)
+			fireEvent.mouseOver(span)
+			
+			// Tooltip should appear
+			expect(await screen.findByText('overflow tip')).toBeInTheDocument()
+		})
+
+		it('enables tooltip when inner child overflows but wrapper does not (Latest Entities layout)', async () => {
+			render(
+				<OverflowTooltip title="full entity name">
+					<span
+						data-testid="inner-text"
+						className="latest-entities-entity-name"
+					>
+						Very long inner text
+					</span>
+				</OverflowTooltip>
+			)
+			const wrapper = screen.getByTestId('inner-text').parentElement!
+			const inner = screen.getByTestId('inner-text')
+
+			Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 80 })
+			Object.defineProperty(wrapper, 'clientWidth', { configurable: true, value: 80 })
+			wrapper.getBoundingClientRect = jest.fn(() => ({ width: 80 } as DOMRect))
+
+			Object.defineProperty(inner, 'scrollWidth', { configurable: true, value: 240 })
+			Object.defineProperty(inner, 'clientWidth', { configurable: true, value: 80 })
+			inner.getBoundingClientRect = jest.fn(() => ({ width: 80 } as DOMRect))
+
+			fireEvent.mouseEnter(wrapper)
+			fireEvent.mouseOver(wrapper)
+
+			expect(await screen.findByText('full entity name')).toBeInTheDocument()
+		})
+
+		it('enables tooltip for subpixel overflow where clientWidth matches scrollWidth', async () => {
+			render(
+				<OverflowTooltip title="subpixel tip">
+					<span data-testid="subpixel-text">Subpixel</span>
+				</OverflowTooltip>
+			)
+			const span = screen.getByTestId('subpixel-text').parentElement!
+
+			// Mock subpixel overflow condition (scrollWidth matches clientWidth, but rect is smaller)
+			Object.defineProperty(span, 'scrollWidth', { configurable: true, value: 100 })
+			Object.defineProperty(span, 'clientWidth', { configurable: true, value: 100 })
+			span.getBoundingClientRect = jest.fn(() => ({ width: 99.5 } as DOMRect))
+
+			// Trigger hover to fire the onMouseEnter checkOverflow logic
+			fireEvent.mouseEnter(span)
+			fireEvent.mouseOver(span)
+
+			expect(await screen.findByText('subpixel tip')).toBeInTheDocument()
+		})
+
+		it('disconnects ResizeObserver on unmount', () => {
+			const { unmount } = render(
+				<OverflowTooltip title="tip">
+					<span>Text</span>
+				</OverflowTooltip>
+			)
+			expect(mockObserve).toHaveBeenCalled()
+			unmount()
+			expect(mockDisconnect).toHaveBeenCalled()
+		})
+
+		it('applies wrapperClassName to the wrapper', () => {
+			render(
+				<OverflowTooltip title="tip" wrapperClassName="custom-wrapper-class">
+					<span data-testid="child-text">Text</span>
+				</OverflowTooltip>
+			)
+			const wrapper = screen.getByTestId('child-text').parentElement
+			expect(wrapper).toHaveClass('custom-wrapper-class')
+		})
+
+		it('shows updated title on hover after title prop changes', async () => {
+			const { rerender } = render(
+				<OverflowTooltip title="initial tip">
+					<span data-testid="title-change">Text</span>
+				</OverflowTooltip>
+			)
+			
+			const span = screen.getByTestId('title-change').parentElement!
+			Object.defineProperty(span, 'scrollWidth', { configurable: true, value: 200 })
+			Object.defineProperty(span, 'clientWidth', { configurable: true, value: 100 })
+			
+			rerender(
+				<OverflowTooltip title="new tip">
+					<span data-testid="title-change">Text</span>
+				</OverflowTooltip>
+			)
+			
+			fireEvent.mouseEnter(span)
+			fireEvent.mouseOver(span)
+			expect(await screen.findByText('new tip')).toBeInTheDocument()
+		})
+
+		it('closes tooltip on mouse leave', async () => {
+			jest.useFakeTimers()
+			render(
+				<OverflowTooltip title="overflow tip">
+					<span data-testid="leave-text">Long enough</span>
+				</OverflowTooltip>
+			)
+			const inner = screen.getByTestId('leave-text')
+			const wrapper = inner.parentElement!
+			Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 200 })
+			Object.defineProperty(wrapper, 'clientWidth', { configurable: true, value: 100 })
+			Object.defineProperty(inner, 'scrollWidth', { configurable: true, value: 200 })
+			Object.defineProperty(inner, 'clientWidth', { configurable: true, value: 100 })
+
+			fireEvent.mouseEnter(wrapper)
+			expect(await screen.findByText('overflow tip')).toBeInTheDocument()
+
+			fireEvent.mouseLeave(wrapper)
+			act(() => {
+				jest.advanceTimersByTime(300)
+			})
+			await waitFor(() => {
+				expect(screen.queryByText('overflow tip')).not.toBeInTheDocument()
+			})
+			jest.useRealTimers()
+		})
+	})
+
+	it('prevents default navigation in LinkTab when same-page link is detected', () => {
+		mockedSamePageLinkNavigation.mockReturnValue(true)
+		render(<LinkTab label="Tab" href="#section" selected={true} />)
+
+		const tab = screen.getByRole('tab', { name: 'Tab' })
+		const clickEvent = createEvent.click(tab)
+		fireEvent(tab, clickEvent)
+
+		expect(mockedSamePageLinkNavigation).toHaveBeenCalled()
+		expect(clickEvent.defaultPrevented).toBe(true)
+	})
+
+	it('does not prevent default in LinkTab when navigation is external', () => {
+		mockedSamePageLinkNavigation.mockReturnValue(false)
+		render(<LinkTab label="Other" href="https://example.com" selected={false} />)
+
+		const tab = screen.getByRole('tab', { name: 'Other' })
+		fireEvent.click(tab)
+		expect(mockedSamePageLinkNavigation).toHaveBeenCalled()
 	})
 
 	it('renders Accordion components', () => {
