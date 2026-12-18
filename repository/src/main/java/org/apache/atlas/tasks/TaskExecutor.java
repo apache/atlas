@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import org.apache.atlas.model.tasks.AtlasTask;
 import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.type.AtlasType;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,22 +87,31 @@ public class TaskExecutor {
         @Override
         public void run() {
             AtlasVertex taskVertex = null;
-            int         attemptCount;
 
             try {
+                if (task == null || StringUtils.isEmpty(task.getGuid())) {
+                    LOG.warn("Task not scheduled as it was null or has no GUID. task={}", task);
+
+                    return;
+                }
+
+                if (task.getStatus() == AtlasTask.Status.COMPLETE) {
+                    TASK_LOG.warn("Task not scheduled as status was COMPLETE!", task);
+
+                    return;
+                }
+
                 taskVertex = registry.getVertex(task.getGuid());
 
-                if (taskVertex == null || task.getStatus() == AtlasTask.Status.COMPLETE) {
-                    TASK_LOG.warn("Task not scheduled as it was not found or status was COMPLETE!", task);
+                if (taskVertex == null) {
+                    TASK_LOG.warn("Task not scheduled as task vertex was not found!", task);
 
                     return;
                 }
 
                 statistics.increment(1);
 
-                attemptCount = task.getAttemptCount();
-
-                if (attemptCount >= MAX_ATTEMPT_COUNT) {
+                if (task.getAttemptCount() >= MAX_ATTEMPT_COUNT) {
                     TASK_LOG.warn("Max retry count for task exceeded! Skipping!", task);
 
                     return;

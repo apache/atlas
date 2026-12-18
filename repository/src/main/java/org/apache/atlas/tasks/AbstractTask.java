@@ -60,6 +60,10 @@ public abstract class AbstractTask {
         return task.getType();
     }
 
+    public boolean validate() {
+        return true;
+    }
+
     public abstract Status perform() throws Exception;
 
     protected AtlasTask getTaskDef() {

@@ -18,11 +18,16 @@
 package org.apache.atlas.repository.store.graph.v2.tasks;
 
 import org.apache.atlas.exception.AtlasBaseException;
+import org.apache.atlas.model.instance.AtlasEntity;
 import org.apache.atlas.model.instance.AtlasRelationship;
 import org.apache.atlas.model.tasks.AtlasTask;
+import org.apache.atlas.repository.graph.GraphHelper;
+import org.apache.atlas.repository.graphdb.AtlasEdge;
 import org.apache.atlas.repository.graphdb.AtlasGraph;
+import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.repository.store.graph.AtlasRelationshipStore;
 import org.apache.atlas.repository.store.graph.v1.DeleteHandlerDelegate;
+import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.atlas.repository.store.graph.v2.EntityGraphMapper;
 import org.apache.atlas.type.AtlasType;
 import org.mockito.Mock;
@@ -48,10 +53,13 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertTrue;
 
 public class ClassificationPropagationTasksTest {
     @Mock private AtlasGraph graph;
@@ -294,6 +302,216 @@ public class ClassificationPropagationTasksTest {
         invokeRunMethod(updateTask, parameters);
 
         verify(entityGraphMapper).updateTagPropagations(null, null, null, null);
+    }
+
+    // ── Add.validate() tests ──
+
+    @Test
+    public void testAddValidateReturnsTrueWhenAllPreconditionsMet() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "entity-guid");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasVertex entityVertex = mock(AtlasVertex.class);
+        AtlasVertex classVertex  = mock(AtlasVertex.class);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtilsMock = mockStatic(AtlasGraphUtilsV2.class);
+                MockedStatic<GraphHelper> graphHelperMock = mockStatic(GraphHelper.class)) {
+            graphUtilsMock.when(() -> AtlasGraphUtilsV2.findByGuid(graph, "entity-guid")).thenReturn(entityVertex);
+            graphHelperMock.when(() -> GraphHelper.getStatus(entityVertex)).thenReturn(AtlasEntity.Status.ACTIVE);
+            when(graph.getVertex("cv-id")).thenReturn(classVertex);
+            graphHelperMock.when(() -> GraphHelper.isPropagationEnabled(classVertex)).thenReturn(true);
+
+            assertTrue(addTask.validate());
+        }
+    }
+
+    @Test
+    public void testAddValidateReturnsFalseWhenEntityDeleted() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "entity-guid");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtilsMock = mockStatic(AtlasGraphUtilsV2.class)) {
+            graphUtilsMock.when(() -> AtlasGraphUtilsV2.findByGuid(graph, "entity-guid")).thenReturn(null);
+
+            assertFalse(addTask.validate());
+        }
+    }
+
+    @Test
+    public void testAddValidateReturnsFalseWhenEntitySoftDeleted() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "entity-guid");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasVertex entityVertex = mock(AtlasVertex.class);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtilsMock = mockStatic(AtlasGraphUtilsV2.class);
+                MockedStatic<GraphHelper> graphHelperMock = mockStatic(GraphHelper.class)) {
+            graphUtilsMock.when(() -> AtlasGraphUtilsV2.findByGuid(graph, "entity-guid")).thenReturn(entityVertex);
+            graphHelperMock.when(() -> GraphHelper.getStatus(entityVertex)).thenReturn(AtlasEntity.Status.DELETED);
+
+            assertFalse(addTask.validate());
+        }
+    }
+
+    @Test
+    public void testAddValidateReturnsFalseWhenClassificationVertexGone() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "entity-guid");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasVertex entityVertex = mock(AtlasVertex.class);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtilsMock = mockStatic(AtlasGraphUtilsV2.class);
+                MockedStatic<GraphHelper> graphHelperMock = mockStatic(GraphHelper.class)) {
+            graphUtilsMock.when(() -> AtlasGraphUtilsV2.findByGuid(graph, "entity-guid")).thenReturn(entityVertex);
+            graphHelperMock.when(() -> GraphHelper.getStatus(entityVertex)).thenReturn(AtlasEntity.Status.ACTIVE);
+            when(graph.getVertex("cv-id")).thenReturn(null);
+
+            assertFalse(addTask.validate());
+        }
+    }
+
+    @Test
+    public void testAddValidateReturnsFalseWhenPropagationDisabled() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "entity-guid");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasVertex entityVertex = mock(AtlasVertex.class);
+        AtlasVertex classVertex  = mock(AtlasVertex.class);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtilsMock = mockStatic(AtlasGraphUtilsV2.class);
+                MockedStatic<GraphHelper> graphHelperMock = mockStatic(GraphHelper.class)) {
+            graphUtilsMock.when(() -> AtlasGraphUtilsV2.findByGuid(graph, "entity-guid")).thenReturn(entityVertex);
+            graphHelperMock.when(() -> GraphHelper.getStatus(entityVertex)).thenReturn(AtlasEntity.Status.ACTIVE);
+            when(graph.getVertex("cv-id")).thenReturn(classVertex);
+            graphHelperMock.when(() -> GraphHelper.isPropagationEnabled(classVertex)).thenReturn(false);
+
+            assertFalse(addTask.validate());
+        }
+    }
+
+    @Test
+    public void testAddValidateReturnsFalseWhenEntityGuidEmpty() {
+        ClassificationPropagationTasks.Add addTask = new ClassificationPropagationTasks.Add(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_ENTITY_GUID, "");
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        assertFalse(addTask.validate());
+    }
+
+    // ── Delete.validate() tests ──
+
+    @Test
+    public void testDeleteValidateReturnsTrueWhenVertexExists() {
+        ClassificationPropagationTasks.Delete deleteTask = new ClassificationPropagationTasks.Delete(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasVertex classVertex = mock(AtlasVertex.class);
+        when(graph.getVertex("cv-id")).thenReturn(classVertex);
+
+        assertTrue(deleteTask.validate());
+    }
+
+    @Test
+    public void testDeleteValidateReturnsFalseWhenVertexGone() {
+        ClassificationPropagationTasks.Delete deleteTask = new ClassificationPropagationTasks.Delete(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "cv-id");
+        when(task.getParameters()).thenReturn(params);
+
+        when(graph.getVertex("cv-id")).thenReturn(null);
+
+        assertFalse(deleteTask.validate());
+    }
+
+    @Test
+    public void testDeleteValidateReturnsFalseWhenVertexIdEmpty() {
+        ClassificationPropagationTasks.Delete deleteTask = new ClassificationPropagationTasks.Delete(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, "");
+        when(task.getParameters()).thenReturn(params);
+
+        assertFalse(deleteTask.validate());
+    }
+
+    @Test
+    public void testDeleteValidateReturnsFalseWhenVertexIdNull() {
+        ClassificationPropagationTasks.Delete deleteTask = new ClassificationPropagationTasks.Delete(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_CLASSIFICATION_VERTEX_ID, null);
+        when(task.getParameters()).thenReturn(params);
+
+        assertFalse(deleteTask.validate());
+    }
+
+    // ── UpdateRelationship.validate() tests ──
+
+    @Test
+    public void testUpdateValidateReturnsTrueWhenEdgeExists() {
+        ClassificationPropagationTasks.UpdateRelationship updateTask = new ClassificationPropagationTasks.UpdateRelationship(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_RELATIONSHIP_EDGE_ID, "edge-id");
+        when(task.getParameters()).thenReturn(params);
+
+        AtlasEdge mockEdge = mock(AtlasEdge.class);
+        when(graph.getEdge("edge-id")).thenReturn(mockEdge);
+
+        assertTrue(updateTask.validate());
+    }
+
+    @Test
+    public void testUpdateValidateReturnsFalseWhenEdgeGone() {
+        ClassificationPropagationTasks.UpdateRelationship updateTask = new ClassificationPropagationTasks.UpdateRelationship(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_RELATIONSHIP_EDGE_ID, "edge-id");
+        when(task.getParameters()).thenReturn(params);
+
+        when(graph.getEdge("edge-id")).thenReturn(null);
+
+        assertFalse(updateTask.validate());
+    }
+
+    @Test
+    public void testUpdateValidateReturnsFalseWhenEdgeIdNull() {
+        ClassificationPropagationTasks.UpdateRelationship updateTask = new ClassificationPropagationTasks.UpdateRelationship(task, graph, entityGraphMapper, deleteDelegate, relationshipStore);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put(PARAM_RELATIONSHIP_EDGE_ID, null);
+        when(task.getParameters()).thenReturn(params);
+
+        when(graph.getEdge(null)).thenReturn(null);
+
+        assertFalse(updateTask.validate());
     }
 
     // Helper methods
