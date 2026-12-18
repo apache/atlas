@@ -250,12 +250,14 @@ public abstract class SearchProcessor {
                 break;
 
             case "THIS_QUARTER":
-                startTime = now.minusMonths(1).withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                startTime = now.withDayOfMonth(1).withMonth(((now.getMonthValue() - 1) / 3) * 3 + 1)
+                        .withHour(0).withMinute(0).withSecond(0).withNano(0);
                 endTime   = startTime.plusMonths(3).minusNanos(1);
                 break;
 
             case "LAST_QUARTER":
-                startTime = now.minusMonths(4).withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                startTime = now.withDayOfMonth(1).withMonth(((now.getMonthValue() - 1) / 3) * 3 + 1).minusMonths(3)
+                        .withHour(0).withMinute(0).withSecond(0).withNano(0);
                 endTime   = startTime.plusMonths(3).minusNanos(1);
                 break;
 
