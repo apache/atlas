@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Date;
 
 import static org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2.getEncodedProperty;
@@ -54,8 +55,8 @@ public class DataMigrationStatusService {
     public void init(String fileToImport) {
         String fileHash = null;
 
-        try {
-            fileHash    = DigestUtils.md5Hex(new FileInputStream(fileToImport));
+        try (InputStream is = new FileInputStream(fileToImport)) {
+            fileHash    = DigestUtils.md5Hex(is);
 
             this.status = new MigrationImportStatus(fileToImport, fileHash);
         } catch (IOException e) {
@@ -75,8 +76,8 @@ public class DataMigrationStatusService {
 
     public MigrationImportStatus getCreate(String fileName) {
         MigrationImportStatus create = null;
-        try {
-            create = getCreate(new MigrationImportStatus(fileName, DigestUtils.md5Hex(new FileInputStream(fileName))));
+        try (InputStream is = new FileInputStream(fileName)) {
+            create = getCreate(new MigrationImportStatus(fileName, DigestUtils.md5Hex(is)));
         } catch (IOException e) {
             LOG.error("Exception occurred while creating migration import", e);
         }
@@ -266,3 +267,4 @@ public class DataMigrationStatusService {
         }
     }
 }
+
