@@ -29,6 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.IOException;
 import java.util.Date;
 
@@ -55,9 +56,10 @@ public class DataMigrationStatusService {
         String fileHash = null;
 
         try {
-            fileHash    = DigestUtils.md5Hex(new FileInputStream(fileToImport));
-
-            this.status = new MigrationImportStatus(fileToImport, fileHash);
+            try (InputStream is = new FileInputStream(fileToImport)) {
+                fileHash    = DigestUtils.md5Hex(is);
+                this.status = new MigrationImportStatus(fileToImport, fileHash);
+            }
         } catch (IOException e) {
             LOG.error("Not able to create Migration status", e);
         }
@@ -76,7 +78,9 @@ public class DataMigrationStatusService {
     public MigrationImportStatus getCreate(String fileName) {
         MigrationImportStatus create = null;
         try {
-            create = getCreate(new MigrationImportStatus(fileName, DigestUtils.md5Hex(new FileInputStream(fileName))));
+            try (InputStream is = new FileInputStream(fileName)) {
+                create = getCreate(new MigrationImportStatus(fileName, DigestUtils.md5Hex(is)));
+            }
         } catch (IOException e) {
             LOG.error("Exception occurred while creating migration import", e);
         }
@@ -266,3 +270,4 @@ public class DataMigrationStatusService {
         }
     }
 }
+
