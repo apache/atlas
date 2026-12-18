@@ -30,9 +30,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
@@ -249,26 +249,22 @@ public class ZipSource implements EntityImportStream {
 
     private void updateGuidZipEntryMap() throws IOException {
         try (ZipInputStream zipInputStream = new ZipInputStream(inputStream)) {
-            MessageDigest md5Digest = MessageDigest.getInstance("MD5");
-            ZipEntry      zipEntry  = zipInputStream.getNextEntry();
+            MessageDigest   md5Digest = MessageDigest.getInstance("MD5");
+            ZipImportLimits limits    = new ZipImportLimits();
+            ZipEntry        zipEntry  = zipInputStream.getNextEntry();
 
             while (zipEntry != null) {
                 String entryName = zipEntry.getName().replace(".json", "");
 
+                limits.countEntry(entryName);
+
                 if (guidEntityJsonMap.containsKey(entryName)) {
-                    continue;
+                    throw new IOException("ZIP import rejected: duplicate entry '" + entryName + "'");
                 }
 
-                byte[]                buf = new byte[1024];
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                int                   n;
+                byte[] payload = limits.readEntry(zipInputStream, entryName, md5Digest);
 
-                while ((n = zipInputStream.read(buf, 0, 1024)) > -1) {
-                    md5Digest.update(buf, 0, n);
-                    bos.write(buf, 0, n);
-                }
-
-                guidEntityJsonMap.put(entryName, bos.toString());
+                guidEntityJsonMap.put(entryName, new String(payload, StandardCharsets.UTF_8));
 
                 zipEntry = zipInputStream.getNextEntry();
             }

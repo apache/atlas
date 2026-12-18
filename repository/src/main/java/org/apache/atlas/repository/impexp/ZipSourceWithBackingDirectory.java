@@ -31,7 +31,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,7 +40,9 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -294,13 +295,21 @@ public class ZipSourceWithBackingDirectory implements EntityImportStream {
         ZipInputStream zis = new ZipInputStream(inputStream);
 
         try {
-            MessageDigest md5Digest = MessageDigest.getInstance("MD5");
-            ZipEntry      zipEntry  = zis.getNextEntry();
+            MessageDigest   md5Digest = MessageDigest.getInstance("MD5");
+            ZipImportLimits limits    = new ZipImportLimits();
+            Set<String>   seenEntries = new HashSet<>();
+            ZipEntry        zipEntry  = zis.getNextEntry();
 
             while (zipEntry != null) {
                 String entryName = zipEntry.getName();
 
-                writeJsonToFile(entryName, getJsonPayloadFromZipEntryStream(zis, md5Digest));
+                limits.countEntry(entryName);
+
+                if (!seenEntries.add(entryName)) {
+                    throw new IOException("ZIP import rejected: duplicate entry '" + entryName + "'");
+                }
+
+                writeJsonToFile(entryName, limits.readEntry(zis, entryName, md5Digest));
 
                 numberOfEntries++;
 
@@ -345,7 +354,19 @@ public class ZipSourceWithBackingDirectory implements EntityImportStream {
             throw new AtlasBaseException(IMPORT_INVALID_ZIP_ENTRY, entryName, "has relative parent path");
         }
 
-        return new File(tempDirectory.toFile(), entryName);
+        File file = new File(tempDirectory.toFile(), entryName);
+
+        try {
+            if (!file.getCanonicalPath().startsWith(tempDirectory.toFile().getCanonicalPath() + File.separator)) {
+                LOG.error("failed to initialize import: zipEntry '{}' resolves outside the temporary directory", entryName);
+
+                throw new AtlasBaseException(IMPORT_INVALID_ZIP_ENTRY, entryName, "resolves outside the temporary directory");
+            }
+        } catch (IOException excp) {
+            throw new AtlasBaseException(IMPORT_INVALID_ZIP_ENTRY, excp, entryName, "could not be resolved inside the temporary directory");
+        }
+
+        return file;
     }
 
     private boolean hasRelativeParentPath(String path) {
@@ -368,25 +389,6 @@ public class ZipSourceWithBackingDirectory implements EntityImportStream {
         }
 
         reset();
-    }
-
-    private byte[] getJsonPayloadFromZipEntryStream(ZipInputStream zipInputStream, MessageDigest md5Digest) {
-        try {
-            byte[]                buf = new byte[1024];
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            int                   n;
-
-            while ((n = zipInputStream.read(buf, 0, 1024)) > -1) {
-                md5Digest.update(buf, 0, n);
-                bos.write(buf, 0, n);
-            }
-
-            return bos.toByteArray();
-        } catch (IOException ex) {
-            LOG.error("Error fetching string from entry.", ex);
-        }
-
-        return null;
     }
 
     private String getJsonStringForFile(File file) {
