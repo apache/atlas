@@ -18,6 +18,7 @@
 
 package org.apache.atlas.query;
 
+import org.apache.atlas.AtlasConfiguration;
 import org.apache.atlas.AtlasErrorCode;
 import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.type.AtlasBusinessMetadataType;
@@ -117,28 +118,228 @@ public class IdentifierHelper {
         return rhs.equalsIgnoreCase("true") || rhs.equalsIgnoreCase("false");
     }
 
-    public static String getFixedRegEx(String s) {
-        return s.replace("*", ".*").replace('?', '.');
+    public static boolean isFatalLikePatternError(AtlasErrorCode errorCode) {
+        return errorCode == AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED
+                || errorCode == AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS;
     }
 
-    public static String escapeCharacters(String value) {
-        if (StringUtils.isEmpty(value)) {
-            return value;
+    public static String likePatternToRegex(String raw, boolean stripOuterQuotes) throws AtlasBaseException {
+        String pattern = stripOuterQuotes && isQuoted(raw) ? removeQuotes(raw) : raw;
+
+        if (pattern == null) {
+            pattern = "";
         }
 
-        StringBuilder sb = new StringBuilder();
+        enforceLikePatternLimits(pattern);
 
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
+        StringBuilder regex = new StringBuilder();
+        int           i     = 0;
 
-            if (c != '*' && ESCAPE_CHARACTERS_SET.contains(c)) {
-                sb.append('\\');
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+
+            if (c == '[') {
+                i = appendLikeCharacterClass(pattern, i, regex);
+            } else if (c == ']') {
+                regex.append('\\').append(']');
+            } else if (c == '*') {
+                if (!endsWithDotStar(regex)) {
+                    regex.append(".*");
+                }
+
+                while (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
+                    i++;
+                }
+            } else if (c == '?') {
+                regex.append('.');
+            } else if (mustEscapeLikeRegexChar(c)) {
+                regex.append('\\').append(c);
+            } else {
+                regex.append(c);
             }
 
-            sb.append(c);
+            i++;
         }
 
-        return sb.toString();
+        return regex.toString();
+    }
+
+    private static void enforceLikePatternLimits(String pattern) throws AtlasBaseException {
+        int maxLength = AtlasConfiguration.SEARCH_LIKE_MAX_LENGTH.getInt();
+
+        if (pattern.length() > maxLength) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max pattern length");
+        }
+
+        int maxWildcards   = AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt();
+        int wildcardCount  = 0;
+        int i              = 0;
+
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+
+            if (c == '[') {
+                wildcardCount++;
+                i = skipLikeCharacterClassForCount(pattern, i);
+            } else if (c == '*') {
+                wildcardCount++;
+
+                while (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
+                    i++;
+                }
+            } else if (c == '?') {
+                wildcardCount++;
+            }
+
+            if (wildcardCount > maxWildcards) {
+                throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max wildcards");
+            }
+
+            i++;
+        }
+    }
+
+    private static int skipLikeCharacterClassForCount(String pattern, int openBracketIndex) throws AtlasBaseException {
+        int closeIndex = findLikeCharacterClassEnd(pattern, openBracketIndex);
+
+        return closeIndex < 0 ? openBracketIndex : closeIndex;
+    }
+
+    private static int appendLikeCharacterClass(String pattern, int openBracketIndex, StringBuilder regex) throws AtlasBaseException {
+        int closeIndex = findLikeCharacterClassEnd(pattern, openBracketIndex);
+
+        if (closeIndex < 0) {
+            regex.append('\\').append('[');
+
+            return openBracketIndex;
+        }
+
+        regex.append(validateAndNormalizeLikeCharacterClass(pattern, openBracketIndex, closeIndex));
+
+        return closeIndex;
+    }
+
+    /**
+     * Allowed grammar: {@code [0-9]}, {@code [a-zA-Z]}, optional leading {@code ^} or {@code !} for negation.
+     * Items are single {@code [a-zA-Z0-9_]} characters or ranges {@code c1-c2} with {@code c1 <= c2}.
+     */
+    private static String validateAndNormalizeLikeCharacterClass(String pattern, int openBracketIndex, int closeIndex) throws AtlasBaseException {
+        String body = pattern.substring(openBracketIndex + 1, closeIndex);
+
+        if (StringUtils.isEmpty(body)) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, body);
+        }
+
+        int     i        = 0;
+        boolean negated  = false;
+        char    first    = body.charAt(0);
+
+        if (first == '^' || first == '!') {
+            negated = true;
+            i       = 1;
+        }
+
+        if (i >= body.length()) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, body);
+        }
+
+        StringBuilder normalized = new StringBuilder();
+        normalized.append('[');
+
+        if (negated) {
+            normalized.append('^');
+        }
+
+        while (i < body.length()) {
+            if (i + 2 < body.length() && body.charAt(i + 1) == '-') {
+                char rangeStart = body.charAt(i);
+                char rangeEnd   = body.charAt(i + 2);
+
+                if (!isAllowedLikeCharacterClassAtom(rangeStart) || !isAllowedLikeCharacterClassAtom(rangeEnd)) {
+                    throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, body);
+                }
+
+                if (rangeStart > rangeEnd) {
+                    throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, body);
+                }
+
+                normalized.append(rangeStart).append('-').append(rangeEnd);
+                i += 3;
+            } else {
+                char literal = body.charAt(i);
+
+                if (!isAllowedLikeCharacterClassAtom(literal)) {
+                    throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, body);
+                }
+
+                normalized.append(literal);
+                i++;
+            }
+        }
+
+        normalized.append(']');
+
+        return normalized.toString();
+    }
+
+    private static boolean isAllowedLikeCharacterClassAtom(char c) {
+        return (c >= 'a' && c <= 'z')
+                || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9')
+                || c == '_';
+    }
+
+    /**
+     * @return index of closing {@code ]}, or {@code -1} if unclosed
+     */
+    private static int findLikeCharacterClassEnd(String pattern, int openBracketIndex) throws AtlasBaseException {
+        int maxClassLen = AtlasConfiguration.SEARCH_LIKE_CHAR_CLASS_MAX_LENGTH.getInt();
+        int i           = openBracketIndex + 1;
+        int bodyLen     = 0;
+
+        while (i < pattern.length() && pattern.charAt(i) != ']') {
+            bodyLen++;
+
+            if (bodyLen > maxClassLen) {
+                throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max character class length");
+            }
+
+            i++;
+        }
+
+        if (i >= pattern.length()) {
+            return -1;
+        }
+
+        return i;
+    }
+
+    private static boolean endsWithDotStar(StringBuilder regex) {
+        int len = regex.length();
+
+        return len >= 2 && regex.charAt(len - 2) == '.' && regex.charAt(len - 1) == '*';
+    }
+
+    private static boolean mustEscapeLikeRegexChar(char c) {
+        if (ESCAPE_CHARACTERS_SET.contains(c)) {
+            return true;
+        }
+
+        switch (c) {
+            case '\\':
+            case '.':
+            case '^':
+            case '$':
+            case '|':
+            case '(':
+            case ')':
+            case '{':
+            case '}':
+            case '+':
+                return true;
+            default:
+                return false;
+        }
     }
 
     public static String removeWildcards(String s) {

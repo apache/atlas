@@ -227,15 +227,25 @@ public class GremlinQueryComposer {
             addForIsIncompleteClause(lhsI, op, rhs);
         } else {
             if (op == SearchParameters.Operator.LIKE) {
-                final AtlasStructType.AtlasAttribute             attribute = context.getActiveEntityType().getAttribute(lhsI.getAttributeName());
-                final AtlasStructDef.AtlasAttributeDef.IndexType indexType = attribute.getAttributeDef().getIndexType();
+                try {
+                    final AtlasStructType.AtlasAttribute             attribute = context.getActiveEntityType().getAttribute(lhsI.getAttributeName());
+                    final AtlasStructDef.AtlasAttributeDef.IndexType indexType = attribute.getAttributeDef().getIndexType();
+                    String                                           safeRegex  = IdentifierHelper.likePatternToRegex(rhs, true);
+                    String                                           quotedRegex = "\"" + safeRegex + "\"";
 
-                if (indexType == AtlasStructDef.AtlasAttributeDef.IndexType.STRING || !containsNumberAndLettersOnly(rhs)) {
-                    String escapeRhs = IdentifierHelper.escapeCharacters(IdentifierHelper.getFixedRegEx(rhs));
+                    if (indexType == AtlasStructDef.AtlasAttributeDef.IndexType.STRING || !containsNumberAndLettersOnly(rhs)) {
+                        add(GremlinClause.STRING_CONTAINS, getPropertyForClause(lhsI), quotedRegex);
+                    } else {
+                        add(GremlinClause.TEXT_CONTAINS, getPropertyForClause(lhsI), quotedRegex);
+                    }
+                } catch (AtlasBaseException e) {
+                    if (IdentifierHelper.isFatalLikePatternError(e.getAtlasErrorCode())) {
+                        context.setFatalException(e);
 
-                    add(GremlinClause.STRING_CONTAINS, getPropertyForClause(lhsI), escapeRhs);
-                } else {
-                    add(GremlinClause.TEXT_CONTAINS, getPropertyForClause(lhsI), IdentifierHelper.getFixedRegEx(rhs));
+                        return;
+                    }
+
+                    context.getErrorList().add(e.getMessage());
                 }
             } else if (op == SearchParameters.Operator.IN) {
                 add(GremlinClause.HAS_OPERATOR, getPropertyForClause(lhsI), "within", rhs);
@@ -349,6 +359,10 @@ public class GremlinQueryComposer {
 
     public List<String> getErrorList() {
         return context.getErrorList();
+    }
+
+    public AtlasBaseException getFatalException() {
+        return context.getFatalException();
     }
 
     public void addOrderBy(String name, boolean isDesc) {
@@ -836,6 +850,7 @@ public class GremlinQueryComposer {
         private       AtlasType            activeType;
         private       SelectClauseComposer selectClauseComposer;
         private       String               numericTypeFormatter = "";
+        private       AtlasBaseException     fatalException;
 
         public Context(Lookup lookup) {
             this.lookup    = lookup;
@@ -920,6 +935,16 @@ public class GremlinQueryComposer {
 
         public List<String> getErrorList() {
             return validator.getErrorList();
+        }
+
+        public void setFatalException(AtlasBaseException e) {
+            if (fatalException == null) {
+                fatalException = e;
+            }
+        }
+
+        public AtlasBaseException getFatalException() {
+            return fatalException;
         }
 
         public boolean error(AtlasBaseException e, AtlasErrorCode ec, String t, String name) {

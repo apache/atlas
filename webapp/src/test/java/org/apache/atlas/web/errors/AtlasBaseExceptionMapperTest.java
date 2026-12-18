@@ -96,4 +96,26 @@ public class AtlasBaseExceptionMapperTest {
         assertTrue(entity.contains("ATLAS-403-00-001"));
         assertTrue(entity.contains("not authorized to perform post on rest notification service"));
     }
+
+    @Test
+    public void searchLikePatternLimitExceeded_mapsToHttp400() throws AtlasBaseException {
+        AtlasBaseException exception = new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max wildcards");
+
+        Response response = atlasBaseExceptionMapper.toResponse(exception);
+
+        assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
+        String entity = (String) response.getEntity();
+        assertTrue(entity.contains(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED.getErrorCode()));
+    }
+
+    @Test
+    public void searchLikeInvalidCharacterClass_mapsToHttp400() throws AtlasBaseException {
+        AtlasBaseException exception = new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS, "[a(b)]");
+
+        Response response = atlasBaseExceptionMapper.toResponse(exception);
+
+        assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
+        String entity = (String) response.getEntity();
+        assertTrue(entity.contains(AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS.getErrorCode()));
+    }
 }

@@ -18,6 +18,7 @@
 package org.apache.atlas.discovery;
 
 import org.apache.atlas.SortOrder;
+import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.model.discovery.SearchParameters;
 import org.apache.atlas.repository.Constants;
 import org.apache.atlas.repository.graphdb.AtlasEdge;
@@ -55,7 +56,7 @@ public class RelationshipSearchProcessor extends SearchProcessor {
     private final AtlasIndexQuery indexQuery;
     private final AtlasGraphQuery graphQuery;
 
-    RelationshipSearchProcessor(SearchContext context, Set<String> indexedKeys) {
+    RelationshipSearchProcessor(SearchContext context, Set<String> indexedKeys) throws AtlasBaseException {
         super(context);
 
         context.setEdgeIndexKeys(indexedKeys);
