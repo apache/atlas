@@ -494,9 +494,12 @@ public class EntitySearchProcessorTest extends BasicTestSetup {
         Calendar                        originalstartdate = Calendar.getInstance(TIME_ZONE_UTC);
         Calendar                        originalenddate   = Calendar.getInstance(TIME_ZONE_UTC);
 
-        originalstartdate.add(Calendar.MONTH, -1);
-        originalstartdate.set(Calendar.DAY_OF_MONTH, originalstartdate.getActualMinimum(Calendar.DAY_OF_MONTH));
-        originalenddate.add(Calendar.MONTH, 1);
+        int quarterStartMonth = (originalstartdate.get(Calendar.MONTH) / 3) * 3;
+
+        originalstartdate.set(Calendar.DAY_OF_MONTH, 1);
+        originalstartdate.set(Calendar.MONTH, quarterStartMonth);
+        originalenddate.set(Calendar.DAY_OF_MONTH, 1);
+        originalenddate.set(Calendar.MONTH, quarterStartMonth + 2);
         originalenddate.set(Calendar.DAY_OF_MONTH, originalenddate.getActualMaximum(Calendar.DAY_OF_MONTH));
 
         String[] dates      = ret.getAttributeValue().split(",");
@@ -513,9 +516,14 @@ public class EntitySearchProcessorTest extends BasicTestSetup {
         Calendar                        originalstartdate = Calendar.getInstance(TIME_ZONE_UTC);
         Calendar                        originalenddate   = Calendar.getInstance(TIME_ZONE_UTC);
 
-        originalstartdate.add(Calendar.MONTH, -4);
-        originalstartdate.set(Calendar.DAY_OF_MONTH, originalstartdate.getActualMinimum(Calendar.DAY_OF_MONTH));
-        originalenddate.add(Calendar.MONTH, -2);
+        int quarterStartMonth = (originalstartdate.get(Calendar.MONTH) / 3) * 3;
+
+        originalstartdate.set(Calendar.DAY_OF_MONTH, 1);
+        originalstartdate.set(Calendar.MONTH, quarterStartMonth);
+        originalstartdate.add(Calendar.MONTH, -3);
+        originalenddate.set(Calendar.DAY_OF_MONTH, 1);
+        originalenddate.set(Calendar.MONTH, quarterStartMonth);
+        originalenddate.add(Calendar.MONTH, -1);
         originalenddate.set(Calendar.DAY_OF_MONTH, originalenddate.getActualMaximum(Calendar.DAY_OF_MONTH));
 
         String[] dates      = ret.getAttributeValue().split(",");
