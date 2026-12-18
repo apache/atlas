@@ -209,9 +209,10 @@ public class ZipFileMigrationImporter implements Runnable {
         MigrationImportStatus status = null;
 
         try {
-            status = new MigrationImportStatus(fileName, DigestUtils.md5Hex(new FileInputStream(fileName)));
-
-            status.setTotalCount(streamSize);
+            try (InputStream is = new FileInputStream(fileName)) {
+                status = new MigrationImportStatus(fileName, DigestUtils.md5Hex(is));
+                status.setTotalCount(streamSize);
+            }
         } catch (IOException e) {
             LOG.error("Exception occurred while creating migration import", e);
         }
@@ -302,3 +303,4 @@ public class ZipFileMigrationImporter implements Runnable {
         return ApplicationProperties.get().getString(property, defaultValue);
     }
 }
+
