@@ -80,17 +80,28 @@ public class ImportTransforms {
     }
 
     public void addParentTransformsToSubTypes(String parentType, Set<String> subTypes) {
-        Map<String, List<ImportTransformer>> attribtueTransformMap = getTransforms().get(parentType);
+        Map<String, List<ImportTransformer>> parentTransforms = getTransforms().get(parentType);
+
+        if (MapUtils.isEmpty(parentTransforms) || CollectionUtils.isEmpty(subTypes)) {
+            return;
+        }
 
         for (String subType : subTypes) {
-            if (!getTransforms().containsKey(subType)) {
-                getTransforms().put(subType, attribtueTransformMap);
-            } else {
-                for (Map.Entry<String, List<ImportTransformer>> entry : attribtueTransformMap.entrySet()) {
-                    if ((getTransforms().get(subType).containsKey(entry.getKey()))) {
-                        getTransforms().get(subType).get(entry.getKey()).addAll(entry.getValue());
-                    } else {
-                        LOG.warn("Attribute {} does not exist for Type : {}", entry.getKey(), parentType);
+            if (parentType.equals(subType)) {
+                continue;
+            }
+
+            Map<String, List<ImportTransformer>> subTypeTransforms = getTransforms().computeIfAbsent(subType, k -> new HashMap<>());
+
+            for (Map.Entry<String, List<ImportTransformer>> entry : parentTransforms.entrySet()) {
+                List<ImportTransformer> subTypeAttrTransforms = subTypeTransforms.computeIfAbsent(entry.getKey(), k -> new ArrayList<>());
+
+                for (ImportTransformer transformer : entry.getValue()) {
+                    // The same transformer instance can reach a subtype through more than one
+                    // ancestor when transforms are declared at multiple levels of a hierarchy;
+                    // it must be applied only once.
+                    if (!subTypeAttrTransforms.contains(transformer)) {
+                        subTypeAttrTransforms.add(transformer);
                     }
                 }
             }

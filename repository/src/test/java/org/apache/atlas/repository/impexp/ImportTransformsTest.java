@@ -27,14 +27,17 @@ import org.testng.annotations.BeforeTest;
 import org.testng.annotations.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertNotSame;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
@@ -117,6 +120,70 @@ public class ImportTransformsTest {
 
         assertNotNull(t);
         assertEquals(t.getTransforms().size(), 2);
+    }
+
+    @Test
+    public void parentTransformsAreAddedToSubTypeWithDifferentAttributeTransform() throws AtlasBaseException {
+        String           json   = "{ \"Asset\": { \"qualifiedName\":[ \"replace~@cl1~@cl2\" ] }, \"hive_table\": { \"name\":[ \"lowercase\" ] } }";
+        ImportTransforms t      = ImportTransforms.fromJson(json);
+        AtlasEntity      entity = getHiveTableAtlasEntity();
+
+        entity.setAttribute("name", "SomeName");
+        t.addParentTransformsToSubTypes("Asset", Collections.singleton("hive_table"));
+        t.apply(entity);
+
+        assertEquals(entity.getAttribute(ATTR_NAME_QUALIFIED_NAME), "TABLE1.default@cl2");
+        assertEquals(entity.getAttribute("name"), "somename");
+    }
+
+    @Test
+    public void parentTransformsInheritedBySubTypesAreIndependentCopies() throws AtlasBaseException {
+        String           json = "{ \"Asset\": { \"qualifiedName\":[ \"replace~@cl1~@cl2\" ] } }";
+        ImportTransforms t    = ImportTransforms.fromJson(json);
+
+        t.addParentTransformsToSubTypes("Asset", new HashSet<>(Arrays.asList("hive_table", "hive_column")));
+
+        assertNotNull(t.getTransforms("hive_table"));
+        assertNotNull(t.getTransforms("hive_column"));
+        assertNotSame(t.getTransforms("hive_table"), t.getTransforms("Asset"));
+        assertNotSame(t.getTransforms("hive_table"), t.getTransforms("hive_column"));
+        assertNotSame(t.getTransforms("hive_table").get(ATTR_NAME_QUALIFIED_NAME), t.getTransforms("hive_column").get(ATTR_NAME_QUALIFIED_NAME));
+
+        t.getTransforms("hive_table").get(ATTR_NAME_QUALIFIED_NAME).add(ImportTransformer.getTransformer("lowercase"));
+
+        assertEquals(t.getTransforms("hive_column").get(ATTR_NAME_QUALIFIED_NAME).size(), 1);
+        assertEquals(t.getTransforms("Asset").get(ATTR_NAME_QUALIFIED_NAME).size(), 1);
+    }
+
+    @Test
+    public void parentTransformsAreAppliedOnceAcrossHierarchyLevels() throws AtlasBaseException {
+        String json = "{ \"Asset\": { \"qualifiedName\":[ \"replace~@cl1~@cl1_dr\" ] }, \"DataSet\": { \"name\":[ \"lowercase\" ] } }";
+
+        // Ancestor processed before the intermediate type, as in ImportTransformsShaper
+        ImportTransforms t      = ImportTransforms.fromJson(json);
+        AtlasEntity      entity = getHiveTableAtlasEntity();
+
+        entity.setAttribute("name", "SomeName");
+        t.addParentTransformsToSubTypes("Asset", new HashSet<>(Arrays.asList("DataSet", "hive_table")));
+        t.addParentTransformsToSubTypes("DataSet", Collections.singleton("hive_table"));
+        t.apply(entity);
+
+        assertEquals(t.getTransforms("hive_table").get(ATTR_NAME_QUALIFIED_NAME).size(), 1);
+        assertEquals(entity.getAttribute(ATTR_NAME_QUALIFIED_NAME), "TABLE1.default@cl1_dr");
+        assertEquals(entity.getAttribute("name"), "somename");
+
+        // Intermediate type processed first must give the same result
+        ImportTransforms t2      = ImportTransforms.fromJson(json);
+        AtlasEntity      entity2 = getHiveTableAtlasEntity();
+
+        entity2.setAttribute("name", "SomeName");
+        t2.addParentTransformsToSubTypes("DataSet", Collections.singleton("hive_table"));
+        t2.addParentTransformsToSubTypes("Asset", new HashSet<>(Arrays.asList("DataSet", "hive_table")));
+        t2.apply(entity2);
+
+        assertEquals(t2.getTransforms("hive_table").get(ATTR_NAME_QUALIFIED_NAME).size(), 1);
+        assertEquals(entity2.getAttribute(ATTR_NAME_QUALIFIED_NAME), "TABLE1.default@cl1_dr");
+        assertEquals(entity2.getAttribute("name"), "somename");
     }
 
     @Test
