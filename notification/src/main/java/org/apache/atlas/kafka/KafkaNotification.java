@@ -56,8 +56,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
 import static org.apache.atlas.security.SecurityProperties.TLS_ENABLED;
-import static org.apache.atlas.security.SecurityProperties.TRUSTSTORE_PASSWORD_KEY;
-import static org.apache.atlas.security.SecurityUtil.getPassword;
+import static org.apache.atlas.security.SecurityUtil.getClientKeystoreFile;
+import static org.apache.atlas.security.SecurityUtil.getClientKeystorePassword;
+import static org.apache.atlas.security.SecurityUtil.getClientTruststoreFile;
+import static org.apache.atlas.security.SecurityUtil.getClientTruststorePassword;
+import static org.apache.atlas.security.SecurityUtil.isClientKeystoreConfigured;
 
 /**
  * Kafka specific access point to the Atlas notification framework.
@@ -126,9 +129,40 @@ public class KafkaNotification extends AbstractNotification implements Service {
 
         if (applicationProperties.getBoolean(TLS_ENABLED, false)) {
             try {
-                properties.put("ssl.truststore.password", getPassword(applicationProperties, TRUSTSTORE_PASSWORD_KEY));
+                String clientTruststoreFile = getClientTruststoreFile(applicationProperties);
+
+                if (StringUtils.isEmpty(properties.getProperty("ssl.truststore.location")) && StringUtils.isNotEmpty(clientTruststoreFile)) {
+                    properties.put("ssl.truststore.location", clientTruststoreFile);
+                }
+
+                properties.put("ssl.truststore.password", getClientTruststorePassword(applicationProperties));
+
+                if (isClientKeystoreConfigured(applicationProperties)) {
+                    String clientKeystoreFile     = getClientKeystoreFile(applicationProperties);
+                    String clientKeystorePassword = null;
+
+                    try {
+                        clientKeystorePassword = getClientKeystorePassword(applicationProperties);
+                    } catch (Exception e) {
+                        LOG.info("No Kafka client keystore password resolved; skipping client keystore (consumer will use truststore only). Reason: {}", e.getMessage());
+                    }
+
+                    // Only configure the client keystore when both the file and a password are available.
+                    // Avoids handing Kafka a keystore location with no password, which fails consumer
+                    // construction (e.g. SASL_SSL + Kerberos clients that present no client certificate).
+                    if (StringUtils.isNotEmpty(clientKeystoreFile) && StringUtils.isNotEmpty(clientKeystorePassword)) {
+                        if (StringUtils.isEmpty(properties.getProperty("ssl.keystore.location"))) {
+                            properties.put("ssl.keystore.location", clientKeystoreFile);
+                        }
+
+                        properties.put("ssl.keystore.password", clientKeystorePassword);
+                    }
+                }
+
+                LOG.info("Atlas Kafka TLS client truststore: {}", properties.get("ssl.truststore.location"));
+                LOG.info("Atlas Kafka TLS client keystore: {}", properties.get("ssl.keystore.location"));
             } catch (Exception e) {
-                LOG.error("Exception while getpassword truststore.password ", e);
+                LOG.error("Exception while configuring Kafka SSL stores", e);
             }
         }
 
