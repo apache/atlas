@@ -308,19 +308,35 @@ public class TestAtlasEntityHeader {
         header2.setIsIncomplete(true);
         assertNotEquals(header1, header2);
 
-        // Test with classification names
+        // Test with classification names and meaning names
         header2.setIsIncomplete(false);
         List<String> classificationNames = new ArrayList<>();
         classificationNames.add("classification1");
+        List<String> meaningNames = new ArrayList<>();
+        meaningNames.add("meaning1");
         header1.setClassificationNames(classificationNames);
-        // Due to the bug in equals method, we need to set meaningNames to match classificationNames
-        header1.setMeaningNames(classificationNames);
+        header1.setMeaningNames(meaningNames);
         assertNotEquals(header1, header2);
+        assertNotEquals(header2, header1);
 
         header2.setClassificationNames(classificationNames);
-        // Also set meaningNames for header2 to work around the bug
-        header2.setMeaningNames(classificationNames);
+        List<String> otherMeaningNames = new ArrayList<>();
+        otherMeaningNames.add("meaning2");
+        header2.setMeaningNames(otherMeaningNames);
+        assertNotEquals(header1, header2);
+        assertNotEquals(header2, header1);
+
+        // meaningNames equal to the other header's classificationNames must not
+        // make headers with different meaningNames equal
+        header1.setMeaningNames(classificationNames);
+        assertNotEquals(header1, header2);
+        assertNotEquals(header2, header1);
+        header1.setMeaningNames(meaningNames);
+
+        header2.setMeaningNames(new ArrayList<>(meaningNames));
         assertEquals(header1, header2);
+        assertEquals(header2, header1);
+        assertEquals(header1.hashCode(), header2.hashCode());
     }
 
     @Test
