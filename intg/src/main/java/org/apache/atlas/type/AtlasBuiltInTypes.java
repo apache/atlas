@@ -53,6 +53,11 @@ public class AtlasBuiltInTypes {
         return ret;
     }
 
+    private static boolean isNonFinite(Number num) {
+        return (num instanceof Double && !Double.isFinite((Double) num))
+                || (num instanceof Float && !Float.isFinite((Float) num));
+    }
+
     /**
      * class that implements behaviour of boolean type.
      */
@@ -123,7 +128,7 @@ public class AtlasBuiltInTypes {
                 if (obj instanceof Byte) {
                     return (Byte) obj;
                 } else if (obj instanceof Number) {
-                    return isValidRange((Number) obj) ? ((Number) obj).byteValue() : null;
+                    return !isNonFinite((Number) obj) && isValidRange((Number) obj) ? ((Number) obj).byteValue() : null;
                 } else {
                     String strValue = obj.toString();
 
@@ -191,7 +196,7 @@ public class AtlasBuiltInTypes {
                 if (obj instanceof Short) {
                     return (Short) obj;
                 } else if (obj instanceof Number) {
-                    return isValidRange((Number) obj) ? ((Number) obj).shortValue() : null;
+                    return !isNonFinite((Number) obj) && isValidRange((Number) obj) ? ((Number) obj).shortValue() : null;
                 } else {
                     try {
                         return Short.valueOf(obj.toString());
@@ -254,7 +259,7 @@ public class AtlasBuiltInTypes {
                 if (obj instanceof Integer) {
                     return (Integer) obj;
                 } else if (obj instanceof Number) {
-                    return isValidRange((Number) obj) ? ((Number) obj).intValue() : null;
+                    return !isNonFinite((Number) obj) && isValidRange((Number) obj) ? ((Number) obj).intValue() : null;
                 } else {
                     try {
                         return Integer.valueOf(obj.toString());
@@ -318,7 +323,7 @@ public class AtlasBuiltInTypes {
                 if (obj instanceof Long) {
                     return (Long) obj;
                 } else if (obj instanceof Number) {
-                    return isValidRange((Number) obj) ? ((Number) obj).longValue() : null;
+                    return !isNonFinite((Number) obj) && isValidRange((Number) obj) ? ((Number) obj).longValue() : null;
                 } else {
                     try {
                         return Long.valueOf(obj.toString());
@@ -510,7 +515,9 @@ public class AtlasBuiltInTypes {
                         return null;
                     }
                 } else if (obj instanceof Number) {
-                    return isValidRange((Number) obj) ? ((Number) obj).doubleValue() : null;
+                    boolean isInfinite = obj instanceof Float && Float.isInfinite((Float) obj);
+
+                    return !isInfinite && isValidRange((Number) obj) ? ((Number) obj).doubleValue() : null;
                 } else {
                     try {
                         double d = Double.parseDouble(obj.toString());
@@ -576,7 +583,7 @@ public class AtlasBuiltInTypes {
                 } else if (obj instanceof BigDecimal) {
                     return ((BigDecimal) obj).toBigInteger();
                 } else if (obj instanceof Number) {
-                    return BigInteger.valueOf(((Number) obj).longValue());
+                    return isNonFinite((Number) obj) ? null : BigInteger.valueOf(((Number) obj).longValue());
                 } else {
                     try {
                         return new BigDecimal(obj.toString()).toBigInteger();
@@ -607,8 +614,10 @@ public class AtlasBuiltInTypes {
 
         @Override
         public boolean isValidValue(Object obj) {
-            if (obj == null || obj instanceof Number) {
+            if (obj == null) {
                 return true;
+            } else if (obj instanceof Number) {
+                return !isNonFinite((Number) obj);
             }
 
             return getNormalizedValue(obj) != null;
@@ -622,6 +631,10 @@ public class AtlasBuiltInTypes {
                 } else if (obj instanceof BigInteger) {
                     return new BigDecimal((BigInteger) obj);
                 } else if (obj instanceof Number) {
+                    if (isNonFinite((Number) obj)) {
+                        return null;
+                    }
+
                     return obj.equals(0) ? BigDecimal.ZERO : BigDecimal.valueOf(((Number) obj).doubleValue());
                 } else {
                     try {

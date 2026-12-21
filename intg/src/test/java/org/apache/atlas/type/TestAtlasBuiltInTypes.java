@@ -1008,6 +1008,34 @@ public class TestAtlasBuiltInTypes {
         assertEquals(objectIdType.getTypeForAttribute(), objectIdType);
     }
 
+    @Test
+    public void testNonFiniteValuesRejectedByIntegralAndBigNumberTypes() {
+        Object[] nonFiniteValues = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+                Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+
+        AtlasType[] types = {new AtlasByteType(), new AtlasShortType(), new AtlasIntType(), new AtlasLongType(),
+                new AtlasBigIntegerType(), new AtlasBigDecimalType()};
+
+        for (AtlasType type : types) {
+            for (Object value : nonFiniteValues) {
+                assertFalse(type.isValidValue(value), type.getTypeName() + " value=" + value);
+                assertNull(type.getNormalizedValue(value), type.getTypeName() + " value=" + value);
+            }
+        }
+
+        // Float infinity must not leak into the double type, which rejects Double infinity
+        AtlasDoubleType doubleType = new AtlasDoubleType();
+
+        assertFalse(doubleType.isValidValue(Float.POSITIVE_INFINITY));
+        assertNull(doubleType.getNormalizedValue(Float.POSITIVE_INFINITY));
+        assertFalse(doubleType.isValidValue(Float.NEGATIVE_INFINITY));
+        assertNull(doubleType.getNormalizedValue(Float.NEGATIVE_INFINITY));
+
+        // NaN handling in the float and double types is unchanged
+        assertTrue(doubleType.isValidValue(Float.NaN));
+        assertTrue(new AtlasFloatType().isValidValue(Float.NaN));
+    }
+
     private Date parseDate(String dateStr) {
         try {
             if (dateStr.contains("T")) {
