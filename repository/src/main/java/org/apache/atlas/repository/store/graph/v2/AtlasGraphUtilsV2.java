@@ -796,9 +796,12 @@ public class AtlasGraphUtilsV2 {
         List<Boolean> ret = new ArrayList<>();
 
         for (String s : arr) {
-            try {
+            // Boolean.parseBoolean never throws and maps every value other than
+            // "true" (case-insensitive) to false, so validate explicitly to avoid
+            // silently importing a mistyped value as false.
+            if ("true".equalsIgnoreCase(s) || "false".equalsIgnoreCase(s)) {
                 ret.add(Boolean.parseBoolean(s));
-            } catch (Exception e) {
+            } else {
                 LOG.error("Provided value {} is not of Boolean type at line #{}", s, lineIndex);
 
                 failedTermMsgList.add("Provided value " + s + " is not of Boolean type at line #" + lineIndex);
