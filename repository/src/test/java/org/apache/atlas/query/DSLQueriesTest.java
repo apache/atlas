@@ -17,8 +17,12 @@
  */
 package org.apache.atlas.query;
 
+import org.apache.atlas.ApplicationProperties;
 import org.apache.atlas.BasicTestSetup;
 import org.apache.atlas.TestModules;
+import org.apache.atlas.authorize.AtlasAuthorizer;
+import org.apache.atlas.authorize.AtlasAuthorizerFactory;
+import org.apache.atlas.authorize.simple.AtlasSimpleAuthorizer;
 import org.apache.atlas.discovery.EntityDiscoveryService;
 import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.model.discovery.AtlasSearchResult;
@@ -27,8 +31,11 @@ import org.apache.atlas.repository.graph.AtlasGraphProvider;
 import org.apache.commons.collections.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.testng.SkipException;
 import org.testng.annotations.AfterClass;
+import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Guice;
@@ -36,8 +43,10 @@ import org.testng.annotations.Test;
 
 import javax.inject.Inject;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +55,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
@@ -58,8 +68,15 @@ public class DSLQueriesTest extends BasicTestSetup {
     private static final int DEFAULT_LIMIT  = 25;
     private static final int DEFAULT_OFFSET = 0;
 
+    private static final String ADMIN_USER                  = "admin_user";
+    private static final String RESTRICTED_USER             = "restricted_user";
+    private static final String AUTHZ_POLICY_FILE_PROPERTY = "atlas.authorizer.simple.authz.policy.file";
+
     @Inject
     private EntityDiscoveryService discoveryService;
+
+    private AtlasAuthorizer originalAuthorizer;
+    private boolean         loggedIn;
 
     @BeforeClass
     public void setup() throws Exception {
@@ -169,6 +186,121 @@ public class DSLQueriesTest extends BasicTestSetup {
         LOG.debug(query);
 
         discoveryService.searchUsingDslQuery(query, DEFAULT_LIMIT, 0);
+    }
+
+    // ---- DSL select as a user who can read only 2 of the 21 hive_columns (see dsl-select-authz-policy.json) ----
+
+    @Test
+    public void selectAdminSeesAllRows() throws AtlasBaseException {
+        loginAs(ADMIN_USER);
+
+        List<List<Object>> names = select("hive_column select name");
+
+        assertFalse(names.contains(Collections.singletonList("")), "admin gets no blanked rows: " + names);
+        assertEquals(select("hive_column select count()").get(0).get(0), 21);
+    }
+
+    @Test
+    public void selectBlanksValuesOfUnreadableEntities() throws AtlasBaseException {
+        loginAs(RESTRICTED_USER);
+
+        List<List<Object>> names = select("hive_column select name");
+
+        // 1 row for the readable column(s) + 1 blank row for each of the 19 unreadable ones
+        assertEquals(names.size(), 1 + 19, names.toString());
+        assertEquals(Collections.frequency(names, Collections.singletonList("")), 19);
+        assertTrue(names.contains(Collections.singletonList("customer_id")));
+    }
+
+    @Test
+    public void selectAggregatesOnlyCoverReadableEntities() throws AtlasBaseException {
+        loginAs(RESTRICTED_USER);
+
+        assertEquals(select("hive_column select count()"), Collections.singletonList(Collections.singletonList(2)));
+        assertEquals(select("hive_column select min(hive_column.name), max(hive_column.name)"), Collections.singletonList(Arrays.asList("customer_id", "customer_id")));
+    }
+
+    @Test
+    public void selectGroupByOnlyReturnsGroupsOfReadableEntities() throws AtlasBaseException {
+        loginAs(RESTRICTED_USER);
+
+        assertEquals(select("hive_column groupby (name) select name, count()"), Collections.singletonList(Arrays.asList("customer_id", 2)));
+    }
+
+    @Test
+    public void withoutSelectRedactsUnreadableEntities() throws AtlasBaseException {
+        loginAs(RESTRICTED_USER);
+
+        List<AtlasEntityHeader> entities = discoveryService.searchUsingDslQuery("hive_column", DEFAULT_LIMIT, 0).getEntities();
+
+        // every entity is returned, the 19 unreadable ones as scrubbed headers
+        assertEquals(entities.size(), 21);
+
+        int readable = 0;
+
+        for (AtlasEntityHeader entity : entities) {
+            if ("-1".equals(entity.getGuid())) {
+                assertTrue(entity.getAttributes().isEmpty(), "scrubbed entity has no attributes: " + entity);
+                assertNull(entity.getDisplayText(), "scrubbed entity has no display text: " + entity);
+            } else {
+                assertTrue(entity.getAttribute("qualifiedName").toString().endsWith(".customer_id@cl1"), entity.toString());
+
+                readable++;
+            }
+        }
+
+        assertEquals(readable, 2);
+    }
+
+    @AfterMethod(alwaysRun = true)
+    public void logout() throws Exception {
+        SecurityContextHolder.clearContext();
+
+        if (loggedIn) {
+            setAuthorizer(originalAuthorizer);
+
+            ApplicationProperties.get().clearProperty(AUTHZ_POLICY_FILE_PROPERTY);
+
+            loggedIn = false;
+        }
+    }
+
+    private List<List<Object>> select(String dsl) throws AtlasBaseException {
+        return discoveryService.searchUsingDslQuery(dsl, DEFAULT_LIMIT, 0).getAttributes().getValues();
+    }
+
+    /**
+     * Makes the given user the current user, authorized by a simple authorizer using dsl-select-authz-policy.json.
+     * The original authorizer is put back by logout().
+     */
+    private void loginAs(String user) {
+        try {
+            ApplicationProperties.get().setProperty(AUTHZ_POLICY_FILE_PROPERTY, "dsl-select-authz-policy.json");
+
+            AtlasSimpleAuthorizer authorizer = new AtlasSimpleAuthorizer();
+
+            authorizer.init();
+
+            originalAuthorizer = setAuthorizer(authorizer);
+            loggedIn           = true;
+
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, "", Collections.emptyList()));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    // AtlasAuthorizerFactory keeps the authorizer in a private static field; returns the previous value
+    private static AtlasAuthorizer setAuthorizer(AtlasAuthorizer authorizer) throws Exception {
+        Field instance = AtlasAuthorizerFactory.class.getDeclaredField("instance");
+
+        instance.setAccessible(true);
+
+        AtlasAuthorizer previous = (AtlasAuthorizer) instance.get(null);
+
+        instance.set(null, authorizer);
+
+        return previous;
     }
 
     private void pollForData() throws InterruptedException {

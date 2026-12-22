@@ -33,11 +33,14 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.apache.atlas.model.discovery.AtlasSearchResult.AtlasQueryType.BASIC;
@@ -184,6 +187,74 @@ public class SearchResultDownloadTaskTest {
         atlasJsonMock.when(() -> AtlasJson.fromJson(anyString(), eq(Map.class))).thenReturn(attributeLabelMap);
 
         invokeRunMethod(params);
+    }
+
+    /**
+     * DSL select results can contain redacted rows (blank values / scrubbed entity headers) for entities the user can
+     * not read. Such rows carry no information and must not be written to the CSV.
+     */
+    @Test
+    public void testDSLSelectSkipsFullyBlankRows() throws Exception {
+        List<String> lines = runDslSelectAndReadCsv("dsl-select-blank.csv", Arrays.asList("name"),
+                Arrays.asList(row("sales_fact"), row(""), row(""), row("time_dim")));
+
+        assertEquals(lines.size(), 3, "header + 2 readable rows: " + lines);
+        assertTrue(lines.get(1).contains("sales_fact"));
+        assertTrue(lines.get(2).contains("time_dim"));
+    }
+
+    @Test
+    public void testDSLSelectSkipsScrubbedEntityHeaderRows() throws Exception {
+        AtlasEntityHeader readable = new AtlasEntityHeader("hive_table");
+
+        readable.setGuid("g-1");
+
+        AtlasEntityHeader scrubbed = new AtlasEntityHeader("hive_table");
+
+        scrubbed.setGuid("-1");
+
+        List<String> lines = runDslSelectAndReadCsv("dsl-select-entity.csv", Arrays.asList("hive_table"),
+                Arrays.asList(row(readable), row(scrubbed), row(scrubbed)));
+
+        assertEquals(lines.size(), 2, "header + the readable entity only: " + lines);
+        assertTrue(lines.get(1).contains("g-1"));
+    }
+
+    private static List<Object> row(Object... cells) {
+        return new ArrayList<>(Arrays.asList(cells));
+    }
+
+    private List<String> runDslSelectAndReadCsv(String fileName, List<String> columns, List<List<Object>> rows) throws Exception {
+        Map<String, Object> params = createValidDSLSearchParameters();
+
+        params.put(CSV_FILE_NAME_KEY, fileName);
+
+        when(task.getParameters()).thenReturn(params);
+        when(discoveryService.getDslQueryUsingTypeNameClassification(anyString(), anyString(), anyString())).thenReturn("dsl select");
+
+        AtlasSearchResult.AttributeSearchResult attributes = new AtlasSearchResult.AttributeSearchResult();
+
+        attributes.setName(columns);
+        attributes.setValues(rows);
+
+        AtlasSearchResult searchResult = new AtlasSearchResult();
+
+        searchResult.setAttributes(attributes);
+        when(discoveryService.searchUsingDslQuery(anyString(), anyInt(), anyInt())).thenReturn(searchResult);
+
+        atlasJsonMock.when(() -> AtlasJson.fromJson(anyString(), eq(Map.class))).thenReturn(new HashMap<>());
+
+        invokeRunMethod(params);
+
+        File csv = new File(new File(DOWNLOAD_DIR_PATH, "testUser"), fileName);
+
+        try {
+            assertTrue(csv.exists(), "CSV file should be generated");
+
+            return Files.readAllLines(csv.toPath());
+        } finally {
+            csv.delete();
+        }
     }
 
     @Test

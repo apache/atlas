@@ -20,6 +20,7 @@ package org.apache.atlas.query.executors;
 import org.apache.atlas.exception.AtlasBaseException;
 import org.apache.atlas.model.discovery.AtlasSearchResult;
 import org.apache.atlas.model.discovery.AtlasSearchResult.AttributeSearchResult;
+import org.apache.atlas.model.instance.AtlasEntityHeader;
 import org.apache.atlas.query.GremlinQuery;
 import org.apache.atlas.query.SelectClauseComposer;
 import org.apache.atlas.repository.graphdb.AtlasVertex;
@@ -39,7 +40,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 public class SelectClauseProjections {
@@ -56,13 +56,7 @@ public class SelectClauseProjections {
 
         attributeSearchResult.setName(Arrays.stream(selectClauseInfo.getLabels()).collect(Collectors.toList()));
 
-        Collection<List<Object>> values = getProjectionRows(resultList, selectClauseInfo, entityRetriever);
-
-        if (values instanceof List) {
-            attributeSearchResult.setValues((List<List<Object>>) values);
-        } else if (values instanceof Set) {
-            attributeSearchResult.setValues(new ArrayList<>(values));
-        }
+        attributeSearchResult.setValues(getProjectionRows(resultList, selectClauseInfo, entityRetriever));
 
         ret.setAttributes(attributeSearchResult);
 
@@ -79,7 +73,7 @@ public class SelectClauseProjections {
         List<List<Object>> values = new ArrayList<>();
 
         for (Collection<AtlasVertex> value : resultMap.values()) {
-            Collection<List<Object>> projectionRows = getProjectionRows(value, selectClauseInfo, entityRetriever);
+            List<List<Object>> projectionRows = getProjectionRows(value, selectClauseInfo, entityRetriever);
 
             values.addAll(projectionRows);
         }
@@ -111,7 +105,31 @@ public class SelectClauseProjections {
         return values.subList(startIndex, endIndex);
     }
 
-    private static Collection<List<Object>> getProjectionRows(final Collection<AtlasVertex> vertices, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever) throws AtlasBaseException {
+    private static List<List<Object>> getProjectionRows(final Collection<AtlasVertex> allVertices, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever) throws AtlasBaseException {
+        // only vertices the user can read (ENTITY_READ) are projected/aggregated; the others are redacted below
+        List<AtlasVertex>       vertices = new ArrayList<>();
+        List<AtlasEntityHeader> denied   = new ArrayList<>();
+
+        if (allVertices != null) {
+            for (AtlasVertex vertex : allVertices) {
+                if (vertex == null) {
+                    continue;
+                }
+
+                AtlasEntityHeader header = entityRetriever.toAtlasEntityHeader(vertex);
+
+                if (header == null) {
+                    continue;
+                }
+
+                if (entityRetriever.isEntityReadAllowed(header)) {
+                    vertices.add(vertex);
+                } else {
+                    denied.add(header);
+                }
+            }
+        }
+
         Collection<List<Object>> values = new HashSet<>();
 
         for (AtlasVertex vertex : vertices) {
@@ -141,7 +159,31 @@ public class SelectClauseProjections {
             values.add(row);
         }
 
-        return values;
+        List<List<Object>> ret = new ArrayList<>(values);
+
+        // aggregate rows summarize entities, so unreadable entities simply do not contribute; otherwise keep one
+        // (redacted) row per unreadable entity, so that the page size and limit/offset behave as without a select clause
+        if (!selectClauseComposer.hasAggregators()) {
+            for (AtlasEntityHeader header : denied) {
+                ret.add(getRedactedRow(header, selectClauseComposer, entityRetriever));
+            }
+        }
+
+        return ret;
+    }
+
+    private static List<Object> getRedactedRow(final AtlasEntityHeader header, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever) {
+        List<Object> row = new ArrayList<>();
+
+        header.setClassifications(new ArrayList<>());
+        entityRetriever.scrubEntityHeader(header);
+        header.setLabels(Collections.emptySet());
+
+        for (int idx = 0; idx < selectClauseComposer.getLabels().length; idx++) {
+            row.add(selectClauseComposer.isPrimitiveAttribute(idx) ? StringUtils.EMPTY : header);
+        }
+
+        return row;
     }
 
     private static Number computeSum(final Collection<AtlasVertex> vertices, final SelectClauseComposer selectClauseComposer, final int idx) {

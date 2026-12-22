@@ -1,0 +1,37 @@
+{
+  "roles": {
+    "ADMIN": {
+      "entityPermissions": [
+        {
+          "privileges":            [ ".*" ],
+          "entityTypes":           [ ".*" ],
+          "entityIds":             [ ".*" ],
+          "classifications":       [ ".*" ],
+          "entityClassifications": [ ".*" ],
+          "labels":                [ ".*" ],
+          "businessMetadata":      [ ".*" ],
+          "attributes":            [ ".*" ]
+        }
+      ]
+    },
+    "CUSTOMER_ID_READER": {
+      "entityPermissions": [
+        {
+          "privileges":            [ "entity-read" ],
+          "entityTypes":           [ "hive_column" ],
+          "entityIds":             [ ".*[.]customer_id@cl1" ],
+          "classifications":       [ ".*" ],
+          "entityClassifications": [ ".*" ],
+          "labels":                [ ".*" ],
+          "businessMetadata":      [ ".*" ],
+          "attributes":            [ ".*" ]
+        }
+      ]
+    }
+  },
+  "userRoles": {
+    "admin_user":      [ "ADMIN" ],
+    "restricted_user": [ "CUSTOMER_ID_READER" ]
+  },
+  "groupRoles": {}
+}
