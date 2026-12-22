@@ -177,6 +177,7 @@ public class SelectClauseProjections {
 
         header.setClassifications(new ArrayList<>());
         entityRetriever.scrubEntityHeader(header);
+        header.setLabels(Collections.emptySet());
 
         for (int idx = 0; idx < selectClauseComposer.getLabels().length; idx++) {
             row.add(selectClauseComposer.isPrimitiveAttribute(idx) ? StringUtils.EMPTY : header);
