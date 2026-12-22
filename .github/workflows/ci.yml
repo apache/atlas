@@ -31,7 +31,7 @@ on:
       - branch-*
       - atlas-2.*
     tags:
-      - "*"
+      - "**"
   pull_request:
     branches: [ "master" ]
 
