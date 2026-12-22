@@ -37,6 +37,10 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.configuration2.Configuration;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,9 +49,12 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.apache.atlas.model.discovery.AtlasSearchResult.AtlasQueryType.BASIC;
 import static org.apache.atlas.model.discovery.AtlasSearchResult.AtlasQueryType.DSL;
@@ -66,11 +73,12 @@ public class SearchResultDownloadTask extends AbstractTask {
     public static final String CLASSIFICATION_KEY         = "classification";
     public static final String LIMIT_KEY                  = "limit";
     public static final String OFFSET_KEY                 = "offset";
+    public static final String USER_GROUPS_KEY            = "user_groups";
     public static final String CSV_FILE_EXTENSION         = ".csv";
     public static final String DOWNLOAD_DIR_PATH;
 
     private static final String EMPTY_STRING               = "";
-    private static final String SCRUBBED_ENTITY_GUID       = "-1"; // guid set by AtlasAuthorizer#scrubEntityHeader on entities the user can not read
+    private static final String SCRUBBED_ENTITY_GUID       = "-1";
     private static final String DOWNLOAD_DIR_PATH_KEY      = "atlas.download.search.dir.path";
     private static final String DOWNLOAD_DIR_PATH_DEFAULT  = System.getProperty("user.dir");
     private static final String CSV_DOWNLOAD_DIR           = "search_result_downloads";
@@ -105,7 +113,10 @@ public class SearchResultDownloadTask extends AbstractTask {
             return FAILED;
         }
 
-        RequestContext.get().setUser(userName, null);
+        Set<String> userGroups = getUserGroupsFromParams(params);
+
+        RequestContext.get().setUser(userName, userGroups);
+        setSecurityContext(userName, userGroups);
 
         try {
             run(params);
@@ -118,6 +129,7 @@ public class SearchResultDownloadTask extends AbstractTask {
 
             throw e;
         } finally {
+            SecurityContextHolder.clearContext();
             RequestContext.clear();
         }
 
@@ -256,7 +268,6 @@ public class SearchResultDownloadTask extends AbstractTask {
 
             if (queryType == DSL && attributeSearchResult != null) {
                 for (List<Object> resultSet : attributeSearchResult.getValues()) {
-                    // rows of entities the user can not read are redacted (blank values / scrubbed headers) - nothing to export
                     if (resultSet.stream().allMatch(SearchResultDownloadTask::isBlank)) {
                         continue;
                     }
@@ -277,6 +288,35 @@ public class SearchResultDownloadTask extends AbstractTask {
         }
 
         return value == null || value.toString().isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> getUserGroupsFromParams(Map<String, Object> params) {
+        Object raw = params.get(USER_GROUPS_KEY);
+
+        if (!(raw instanceof Collection)) {
+            return Collections.emptySet();
+        }
+
+        Set<String> groups = new HashSet<>();
+
+        for (Object group : (Collection<Object>) raw) {
+            if (group != null) {
+                groups.add(group.toString());
+            }
+        }
+
+        return groups;
+    }
+
+    private static void setSecurityContext(String userName, Set<String> userGroups) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+
+        for (String group : userGroups) {
+            authorities.add(new SimpleGrantedAuthority(group));
+        }
+
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(userName, "", authorities));
     }
 
     static {

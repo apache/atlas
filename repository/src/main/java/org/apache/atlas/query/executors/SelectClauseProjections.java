@@ -110,13 +110,23 @@ public class SelectClauseProjections {
         List<AtlasVertex>       vertices = new ArrayList<>();
         List<AtlasEntityHeader> denied   = new ArrayList<>();
 
-        for (AtlasVertex vertex : allVertices) {
-            AtlasEntityHeader header = entityRetriever.toAtlasEntityHeader(vertex);
+        if (allVertices != null) {
+            for (AtlasVertex vertex : allVertices) {
+                if (vertex == null) {
+                    continue;
+                }
 
-            if (entityRetriever.isEntityReadAllowed(header)) {
-                vertices.add(vertex);
-            } else {
-                denied.add(header);
+                AtlasEntityHeader header = entityRetriever.toAtlasEntityHeader(vertex);
+
+                if (header == null) {
+                    continue;
+                }
+
+                if (entityRetriever.isEntityReadAllowed(header)) {
+                    vertices.add(vertex);
+                } else {
+                    denied.add(header);
+                }
             }
         }
 
