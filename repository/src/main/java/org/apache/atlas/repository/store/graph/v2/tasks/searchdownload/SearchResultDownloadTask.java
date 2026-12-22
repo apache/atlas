@@ -70,6 +70,7 @@ public class SearchResultDownloadTask extends AbstractTask {
     public static final String DOWNLOAD_DIR_PATH;
 
     private static final String EMPTY_STRING               = "";
+    private static final String SCRUBBED_ENTITY_GUID       = "-1"; // guid set by AtlasAuthorizer#scrubEntityHeader on entities the user can not read
     private static final String DOWNLOAD_DIR_PATH_KEY      = "atlas.download.search.dir.path";
     private static final String DOWNLOAD_DIR_PATH_DEFAULT  = System.getProperty("user.dir");
     private static final String CSV_DOWNLOAD_DIR           = "search_result_downloads";
@@ -255,6 +256,11 @@ public class SearchResultDownloadTask extends AbstractTask {
 
             if (queryType == DSL && attributeSearchResult != null) {
                 for (List<Object> resultSet : attributeSearchResult.getValues()) {
+                    // rows of entities the user can not read are redacted (blank values / scrubbed headers) - nothing to export
+                    if (resultSet.stream().allMatch(SearchResultDownloadTask::isBlank)) {
+                        continue;
+                    }
+
                     for (int i = defaultHeaders.length; i < headerSize; i++) {
                         entityRecords[i] = resultSet.get(i) == null ? EMPTY_STRING : String.valueOf(resultSet.get(i));
                     }
@@ -263,6 +269,14 @@ public class SearchResultDownloadTask extends AbstractTask {
                 }
             }
         }
+    }
+
+    private static boolean isBlank(Object value) {
+        if (value instanceof AtlasEntityHeader) {
+            return SCRUBBED_ENTITY_GUID.equals(((AtlasEntityHeader) value).getGuid());
+        }
+
+        return value == null || value.toString().isEmpty();
     }
 
     static {
