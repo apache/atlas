@@ -105,6 +105,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.mockito.Matchers.any;
 import static org.mockito.Matchers.anyBoolean;
@@ -1937,6 +1940,157 @@ public class AdminResourceTest {
 
         // Should not call audit service when options is null
         verify(auditService, never()).add(any(), anyString(), anyString(), anyInt());
+    }
+
+    // The lock is reentrant, so contention must come from a different thread:
+    // holding it on the test thread would let the request under test re-acquire it.
+    private void withImportExportLockHeldByOtherThread(AdminResource adminResource, Callable<Void> body) throws Exception {
+        Field lockField = AdminResource.class.getDeclaredField("importExportOperationLock");
+        lockField.setAccessible(true);
+        ReentrantLock  lock     = (ReentrantLock) lockField.get(adminResource);
+        CountDownLatch acquired = new CountDownLatch(1);
+        CountDownLatch release  = new CountDownLatch(1);
+
+        Thread holder = new Thread(() -> {
+            lock.lock();
+            try {
+                acquired.countDown();
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                lock.unlock();
+            }
+        });
+        holder.start();
+
+        try {
+            assertTrue(acquired.await(10, TimeUnit.SECONDS), "lock holder thread did not acquire the lock");
+            body.call();
+        } finally {
+            release.countDown();
+            holder.join(10000);
+        }
+    }
+
+    @Test
+    public void testImportFileNormalRequestBlockedWhenLockHeld() throws Exception {
+        AdminResource adminResource = createAdminResource();
+        injectHttpServletRequest(adminResource);
+
+        String             jsonData    = "{}";
+        AtlasImportRequest mockRequest = mock(AtlasImportRequest.class);
+        when(mockRequest.getOptions()).thenReturn(new HashMap<>());
+        when(importService.run(any(AtlasImportRequest.class), anyString(), anyString(), anyString()))
+                .thenReturn(mock(AtlasImportResult.class));
+
+        try (MockedStatic<AtlasAuthorizationUtils> mockedUtils = mockStatic(AtlasAuthorizationUtils.class);
+                MockedStatic<AtlasType> mockedType = mockStatic(AtlasType.class);
+                MockedStatic<Servlets> mockedServlets = mockStatic(Servlets.class)) {
+            mockedUtils.when(() -> AtlasAuthorizationUtils.verifyAccess(any(org.apache.atlas.authorize.AtlasAdminAccessRequest.class), anyString())).then(invocation -> null);
+            mockedUtils.when(AtlasAuthorizationUtils::getCurrentUserName).thenReturn("testuser");
+            mockedUtils.when(() -> AtlasAuthorizationUtils.getRequestIpAddress(any())).thenReturn("127.0.0.1");
+            mockedServlets.when(() -> Servlets.getHostName(any())).thenReturn("localhost");
+            mockedType.when(() -> AtlasType.fromJson(jsonData, AtlasImportRequest.class)).thenReturn(mockRequest);
+
+            withImportExportLockHeldByOtherThread(adminResource, () -> {
+                try {
+                    adminResource.importFile(jsonData);
+                    fail("Expected AtlasBaseException to be thrown");
+                } catch (AtlasBaseException e) {
+                    assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.FAILED_TO_OBTAIN_IMPORT_EXPORT_LOCK);
+                }
+                return null;
+            });
+
+            verify(importService, never()).run(any(AtlasImportRequest.class), anyString(), anyString(), anyString());
+        }
+    }
+
+    @Test
+    public void testImportFileReplicatedRequestBypassesHeldLock() throws Exception {
+        AdminResource adminResource = createAdminResource();
+        injectHttpServletRequest(adminResource);
+
+        String             jsonData    = "{}";
+        AtlasImportRequest mockRequest = mock(AtlasImportRequest.class);
+        Map<String, Object> options    = new HashMap<>();
+        options.put(AtlasImportRequest.OPTION_KEY_REPLICATED_FROM, "source-cluster");
+        when(mockRequest.getOptions()).thenReturn((Map) options);
+        when(importService.run(any(AtlasImportRequest.class), anyString(), anyString(), anyString()))
+                .thenReturn(mock(AtlasImportResult.class));
+
+        try (MockedStatic<AtlasAuthorizationUtils> mockedUtils = mockStatic(AtlasAuthorizationUtils.class);
+                MockedStatic<AtlasType> mockedType = mockStatic(AtlasType.class);
+                MockedStatic<Servlets> mockedServlets = mockStatic(Servlets.class)) {
+            mockedUtils.when(() -> AtlasAuthorizationUtils.verifyAccess(any(org.apache.atlas.authorize.AtlasAdminAccessRequest.class), anyString())).then(invocation -> null);
+            mockedUtils.when(AtlasAuthorizationUtils::getCurrentUserName).thenReturn("testuser");
+            mockedUtils.when(() -> AtlasAuthorizationUtils.getRequestIpAddress(any())).thenReturn("127.0.0.1");
+            mockedServlets.when(() -> Servlets.getHostName(any())).thenReturn("localhost");
+            mockedType.when(() -> AtlasType.fromJson(jsonData, AtlasImportRequest.class)).thenReturn(mockRequest);
+
+            withImportExportLockHeldByOtherThread(adminResource, () -> {
+                assertNotNull(adminResource.importFile(jsonData));
+                return null;
+            });
+
+            verify(importService).run(any(AtlasImportRequest.class), anyString(), anyString(), anyString());
+        }
+    }
+
+    @Test
+    public void testImportDataNormalRequestLockContentionNotMasked() throws Exception {
+        AdminResource adminResource = createAdminResource();
+        injectHttpServletRequest(adminResource);
+
+        String             jsonData    = "{}";
+        AtlasImportRequest mockRequest = mock(AtlasImportRequest.class);
+        when(mockRequest.getOptions()).thenReturn(new HashMap<>());
+
+        try (MockedStatic<AtlasAuthorizationUtils> mockedUtils = mockStatic(AtlasAuthorizationUtils.class);
+                MockedStatic<AtlasType> mockedType = mockStatic(AtlasType.class);
+                MockedStatic<Servlets> mockedServlets = mockStatic(Servlets.class)) {
+            mockedUtils.when(() -> AtlasAuthorizationUtils.verifyAccess(any(org.apache.atlas.authorize.AtlasAdminAccessRequest.class), anyString())).then(invocation -> null);
+            mockedUtils.when(() -> AtlasAuthorizationUtils.getRequestIpAddress(any())).thenReturn("127.0.0.1");
+            mockedServlets.when(() -> Servlets.getUserName(any())).thenReturn("testuser");
+            mockedServlets.when(() -> Servlets.getHostName(any())).thenReturn("localhost");
+            mockedType.when(() -> AtlasType.fromJson(jsonData, AtlasImportRequest.class)).thenReturn(mockRequest);
+
+            withImportExportLockHeldByOtherThread(adminResource, () -> {
+                try {
+                    adminResource.importData(jsonData, inputStream);
+                    fail("Expected AtlasBaseException to be thrown");
+                } catch (AtlasBaseException e) {
+                    assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.FAILED_TO_OBTAIN_IMPORT_EXPORT_LOCK);
+                }
+                return null;
+            });
+
+            verify(importService, never()).run(any(InputStream.class), any(AtlasImportRequest.class), anyString(), anyString(), anyString());
+        }
+    }
+
+    @Test
+    public void testImportFileParseFailureNotMaskedByUnlock() throws Exception {
+        AdminResource adminResource = createAdminResource();
+        injectHttpServletRequest(adminResource);
+
+        String jsonData = "not-json";
+
+        try (MockedStatic<AtlasAuthorizationUtils> mockedUtils = mockStatic(AtlasAuthorizationUtils.class);
+                MockedStatic<AtlasType> mockedType = mockStatic(AtlasType.class)) {
+            mockedUtils.when(() -> AtlasAuthorizationUtils.verifyAccess(any(org.apache.atlas.authorize.AtlasAdminAccessRequest.class), anyString())).then(invocation -> null);
+            mockedType.when(() -> AtlasType.fromJson(jsonData, AtlasImportRequest.class))
+                    .thenThrow(new RuntimeException("parse failure"));
+
+            try {
+                adminResource.importFile(jsonData);
+                fail("Expected AtlasBaseException to be thrown");
+            } catch (AtlasBaseException e) {
+                assertTrue(e.getCause() instanceof RuntimeException);
+                assertEquals(e.getCause().getMessage(), "parse failure");
+            }
+        }
     }
 
     @Test

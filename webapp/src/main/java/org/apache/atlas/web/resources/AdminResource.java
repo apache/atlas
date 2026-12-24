@@ -661,15 +661,16 @@ public class AdminResource {
         AtlasAuthorizationUtils.verifyAccess(new AtlasAdminAccessRequest(AtlasPrivilege.ADMIN_IMPORT), "importData");
 
         AtlasImportResult result;
-        boolean           preventMultipleRequests = true;
+        boolean           lockAcquired = false;
 
         try {
             AtlasImportRequest request = AtlasType.fromJson(jsonData, AtlasImportRequest.class);
 
-            preventMultipleRequests = request != null && request.getOptions() != null && !request.getOptions().containsKey(AtlasImportRequest.OPTION_KEY_REPLICATED_FROM);
+            boolean preventMultipleRequests = request != null && request.getOptions() != null && !request.getOptions().containsKey(AtlasImportRequest.OPTION_KEY_REPLICATED_FROM);
 
             if (preventMultipleRequests) {
                 acquireExportImportLock("import");
+                lockAcquired = true;
             }
 
             result = importService.run(inputStream, request, Servlets.getUserName(httpServletRequest), Servlets.getHostName(httpServletRequest), AtlasAuthorizationUtils.getRequestIpAddress(httpServletRequest));
@@ -688,7 +689,7 @@ public class AdminResource {
 
             throw new AtlasBaseException(excp);
         } finally {
-            if (preventMultipleRequests) {
+            if (lockAcquired) {
                 releaseExportImportLock();
             }
 
@@ -912,16 +913,17 @@ public class AdminResource {
 
         AtlasAuthorizationUtils.verifyAccess(new AtlasAdminAccessRequest(AtlasPrivilege.ADMIN_IMPORT), "importFile");
 
-        boolean           preventMultipleRequests = true;
+        boolean           lockAcquired = false;
         AtlasImportResult result;
 
         try {
             AtlasImportRequest request = AtlasType.fromJson(jsonData, AtlasImportRequest.class);
 
-            preventMultipleRequests = request != null && request.getOptions() != null && request.getOptions().containsKey(AtlasImportRequest.OPTION_KEY_REPLICATED_FROM);
+            boolean preventMultipleRequests = request != null && request.getOptions() != null && !request.getOptions().containsKey(AtlasImportRequest.OPTION_KEY_REPLICATED_FROM);
 
             if (preventMultipleRequests) {
                 acquireExportImportLock("importFile");
+                lockAcquired = true;
             }
 
             result = importService.run(request, AtlasAuthorizationUtils.getCurrentUserName(), Servlets.getHostName(httpServletRequest), AtlasAuthorizationUtils.getRequestIpAddress(httpServletRequest));
@@ -938,7 +940,7 @@ public class AdminResource {
 
             throw new AtlasBaseException(excp);
         } finally {
-            if (preventMultipleRequests) {
+            if (lockAcquired) {
                 releaseExportImportLock();
             }
 
