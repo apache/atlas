@@ -43,6 +43,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 
@@ -198,7 +199,7 @@ public class SqoopHook extends SqoopJobDataPublisher {
     }
 
     private boolean isImportOperation(SqoopJobDataPublisher.Data data) {
-        return data.getOperation().toLowerCase().equals("import");
+        return data.getOperation().toLowerCase(Locale.ROOT).equals("import");
     }
 
     static String getSqoopProcessName(Data data, String metadataNamespace) {
