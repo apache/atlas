@@ -57,11 +57,11 @@ public class SplitMessageAggregator {
     }
 
     public boolean add(AtlasNotificationStringMessage message) {
-        if (message.getMsgSplitIdx() < splitMessagesBuffer.length) {
+        if (message.getMsgSplitIdx() >= 0 && message.getMsgSplitIdx() < splitMessagesBuffer.length) {
             splitMessagesBuffer[message.getMsgSplitIdx()] = message;
         }
 
-        return message.getMsgSplitIdx() == (message.getMsgSplitCount() - 1);
+        return getReceivedSplitCount() == splitMessagesBuffer.length;
     }
 
     public AtlasNotificationStringMessage get(int i) {
