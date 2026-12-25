@@ -184,28 +184,30 @@ public abstract class AtlasNotificationMessageDeserializer<T> implements Message
                     final int splitIdx   = splitMsg.getMsgSplitIdx();
                     final int splitCount = splitMsg.getMsgSplitCount();
 
-                    final SplitMessageAggregator splitMsgs;
+                    SplitMessageAggregator splitMsgs = splitMsgBuffer.get(msgId);
 
-                    if (splitIdx == 0) {
-                        splitMsgs = new SplitMessageAggregator(splitMsg);
-
-                        splitMsgBuffer.put(splitMsgs.getMsgId(), splitMsgs);
-                    } else {
-                        splitMsgs = splitMsgBuffer.get(msgId);
-                    }
-
-                    if (splitMsgs == null) {
-                        LOG.error("Received msgID={}: {} of {}, but first message didn't arrive. Ignoring message", msgId, splitIdx + 1, splitCount);
+                    if (splitIdx < 0 || splitIdx >= splitCount) {
+                        LOG.error("Received msgID={}: {} of {} - out of bounds. Ignoring message", msgId, splitIdx + 1, splitCount);
 
                         msg = null;
-                    } else if (splitMsgs.getTotalSplitCount() <= splitIdx) {
-                        LOG.error("Received msgID={}: {} of {} - out of bounds. Ignoring message", msgId, splitIdx + 1, splitCount);
+                    } else if (splitMsgs != null && splitMsgs.getTotalSplitCount() != splitCount) {
+                        LOG.error("Received msgID={}: {} of {}, but earlier segments said {} in total. Ignoring message", msgId, splitIdx + 1, splitCount, splitMsgs.getTotalSplitCount());
 
                         msg = null;
                     } else {
                         LOG.info("Received msgID={}: {} of {}", msgId, splitIdx + 1, splitCount);
 
-                        boolean isReady = splitMsgs.add(splitMsg);
+                        boolean isReady;
+
+                        if (splitMsgs == null) {
+                            splitMsgs = new SplitMessageAggregator(splitMsg);
+
+                            splitMsgBuffer.put(splitMsgs.getMsgId(), splitMsgs);
+
+                            isReady = splitMsgs.getReceivedSplitCount() == splitMsgs.getTotalSplitCount();
+                        } else {
+                            isReady = splitMsgs.add(splitMsg);
+                        }
 
                         if (isReady) { // last message
                             splitMsgBuffer.remove(msgId);

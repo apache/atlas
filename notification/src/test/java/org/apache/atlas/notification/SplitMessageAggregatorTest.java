@@ -25,6 +25,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 public class SplitMessageAggregatorTest {
     @Test
@@ -49,6 +51,37 @@ public class SplitMessageAggregatorTest {
         AtlasNotificationMessageDeserializer.purgeStaleMessages(map, System.currentTimeMillis(), Long.MAX_VALUE);
 
         assertEquals(map.size(), expectedSize);
+    }
+
+    @Test
+    public void verifyOutOfOrderSegments() {
+        SplitMessageAggregator sma = new SplitMessageAggregator(segment(1, 3));
+
+        assertFalse(sma.add(segment(2, 3)));
+        assertTrue(sma.add(segment(0, 3)));
+        assertEquals(sma.getReceivedSplitCount(), 3);
+    }
+
+    @Test
+    public void verifyDuplicateLastSegmentIsNotReady() {
+        SplitMessageAggregator sma = new SplitMessageAggregator(segment(0, 3));
+
+        assertFalse(sma.add(segment(2, 3)));
+        assertFalse(sma.add(segment(2, 3)));
+        assertTrue(sma.add(segment(1, 3)));
+    }
+
+    @Test
+    public void verifyInvalidSegmentIndexIsIgnored() {
+        SplitMessageAggregator sma = new SplitMessageAggregator(segment(0, 3));
+
+        assertFalse(sma.add(segment(-1, 3)));
+        assertFalse(sma.add(segment(3, 3)));
+        assertEquals(sma.getReceivedSplitCount(), 1);
+    }
+
+    private AtlasNotificationStringMessage segment(int idx, int splitCount) {
+        return new AtlasNotificationStringMessage("aaaaa", "1", CompressionKind.NONE, idx, splitCount);
     }
 
     private Map<String, SplitMessageAggregator> getStringSplitMessageAggregatorMap() {
