@@ -49,7 +49,7 @@ public final class SemanticRetry {
                 }
 
                 long sleepMs = backoffWithJitter(baseSleepMs, attempt);
-                LOG.warn("{} failed on attempt {}/{}; retrying in {} ms: {}",
+                LOG.debug("{} failed on attempt {}/{}; retrying in {} ms: {}",
                         operationName, attempt, maxAttempts, sleepMs, e.getMessage());
                 try {
                     Thread.sleep(sleepMs);

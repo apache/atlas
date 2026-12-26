@@ -11,7 +11,7 @@ separate process (`services/atlas-semantic-indexer`).
 
 | Component | Role |
 |-----------|------|
-| **Atlas server** | Read-only `POST /v2/search/semantic` and `GET /v2/search/similar`; auth/scrub via discovery |
+| **Atlas server** | `POST /v2/search/semantic` and `GET /v2/search/semantic/similar/uniqueAttribute/type/{typeName}`; auth/scrub via discovery |
 | **Semantic Indexer** | Kafka consumer on `ATLAS_ENTITIES`; enriches GUIDs from graph; partial-updates OpenSearch |
 | **atlas-semantic-repair** | Offline backfill of missing embeddings, or all of them with `--all` (`tools/atlas-semantic-repair`, shipped in the semantic-indexer tarball) |
 
@@ -249,10 +249,11 @@ A request moves to the next host only when it can't connect; a read timeout is n
 HTTP 429/502/503/504 and connection failures are retried.
 Writing an embedding takes up to 6 attempts (2.5 s to 15.5 s of waits with the default 500 ms
 `atlas.semantic.retry.sleep.ms`): right after a create, the entity's document isn't searchable until the next
-OpenSearch refresh, and JanusGraph's follow-up writes to it cause version conflicts.
+OpenSearch refresh, and JanusGraph's follow-up writes to it cause version conflicts. Retries of
+OpenSearch calls are logged at DEBUG; a call that still fails after the last attempt is logged by its caller.
 
-With `atlas.semantic.enabled=false`, `/v2/search/semantic` and `/v2/search/similar` return 400
-(`ATLAS-400-00-10B`), and the UI hides the "Semantic" search scope and the "Similar" entity tab
+With `atlas.semantic.enabled=false`, semantic REST endpoints return 400
+(`ATLAS-400-00-10B`), and the UI hides the "Semantic" search scope and the "Similar (Semantic)" entity tab
 (`/admin/session` returns `atlas.semantic.enabled`). The Semantic Indexer and the repair tool exit at startup with
 an error, before connecting to OpenSearch or Kafka, so nothing is embedded while search is disabled.
 
@@ -279,7 +280,7 @@ missing property can't create a vertex index without knn. The property only affe
 existing index, the knn check at indexer/repair startup still applies.
 
 The Atlas server doesn't check it at startup. If the vertex index has no knn (or no embedding field yet), or no
-embedding model named `atlas.semantic.model.name` is deployed, `/v2/search/semantic` and `/v2/search/similar`
+embedding model named `atlas.semantic.model.name` is deployed, both semantic endpoints
 return 503 (`ATLAS-503-00-001`, "Semantic search is not available (see Atlas server log)") and the server log has
 the reason as a WARN; nothing else is affected. The check is repeated on each request until it passes, so a fixed
 index needs no restart. Other OpenSearch errors (including OpenSearch down) return 500 (`DISCOVERY_QUERY_FAILED`).
@@ -424,18 +425,29 @@ Content-Type: application/json
 {"query":"customer revenue table","topK":10,"typeName":"hive_table"}
 ```
 
-**Similar entities**
+**Similar entities** (seed entity by path `{typeName}` + unique attributes as `attr:<name>=<value>`, same format as entity GET):
 
 ```http
-GET /api/atlas/v2/search/similar?guid=<entity-guid>&topK=10&attributes=owner&attributes=createTime
+GET /api/atlas/v2/search/semantic/similar/uniqueAttribute/type/hive_table?attr:qualifiedName=<qn>&topK=10
 ```
+
+Optional query parameters:
+
+| Query param | Role |
+|-------------|------|
+| `topK` | Max neighbors (default `atlas.semantic.search.default.topK`) |
+| `minScore` | Minimum similarity score (default `atlas.semantic.search.min.score`) |
+| `typeName` | Filter **result** entity types (omit for cross-type similar; subtypes included when `includeSubTypes=true`) |
+| `includeSubTypes` | Default `true`; applies only when result `typeName` is set |
+| `excludeDeletedEntities` | Default `true` |
+| `attributes` | Repeatable; extra attributes on each hit header |
 
 Results are in `fullTextResult`, best first: each item has the entity header (`entity`) and its `score`.
 Without `topK`, both endpoints use `atlas.semantic.search.default.topK`. `attributes`
 adds those attributes to each returned entity header. `typeName` and `excludeDeletedEntities` (default true:
 `__state` ACTIVE) are filters of the k-NN query, so OpenSearch returns up to `topK` matching entities. Entities the
-user can't read are masked by Ranger (guid `-1`, no attributes), not removed, so they still count in `topK`.
-`/similar` needs read access on the source entity. Backend failures return a
+user can't read are masked by the authorizer (e.g. Ranger: guid `-1`, no attributes), not removed, so they still
+count in `topK`. The similar endpoint needs read access on the source entity. Backend failures return a
 generic error; the OpenSearch details are in the Atlas server log.
 
 **Attribute filters** (`POST /v2/search/semantic` only): `entityFilters` takes a `FilterCriteria` as in basic search, applied
@@ -587,11 +599,11 @@ curl -u admin:atlasR0cks! -H 'Content-Type: application/json' \
   http://localhost:21000/api/atlas/v2/search/semantic | jq
 ```
 
-**Similar entities** (replace `<GUID>` with an entity guid from search results)
+**Similar entities** (replace `<QN>` with the qualifiedName of a `hive_table` from search results)
 
 ```bash
 curl -u admin:atlasR0cks! \
-  'http://localhost:21000/api/atlas/v2/search/similar?guid=<GUID>&topK=5' | jq
+  'http://localhost:21000/api/atlas/v2/search/semantic/similar/uniqueAttribute/type/hive_table?attr:qualifiedName=<QN>&topK=5' | jq
 ```
 
 Expect `queryType: "SEMANTIC"` and a non-empty `fullTextResult` once embeddings are indexed.

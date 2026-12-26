@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { Divider, IconButton, Stack, Tabs, Typography } from "@mui/material";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import DisplayImage from "@components/EntityDisplayImage";
@@ -115,6 +115,29 @@ const EntityDetailPage: React.FC = () => {
         (g: any) => Array.isArray(g?.terms) && g.terms.length > 0,
       )
     : false;
+
+  const similarUniqueAttributes = useMemo(() => {
+    const uniqueAttributes: Record<string, string> = {};
+    if (!entity?.typeName || !Array.isArray(entityDefs)) {
+      return uniqueAttributes;
+    }
+    const typeDef = entityDefs.find((def: any) => def.name === entity.typeName);
+    const typeNames = [
+      entity.typeName,
+      ...getNestedSuperTypes({ data: typeDef, collection: entityDefs })
+    ];
+    entityDefs
+      .filter((def: any) => typeNames.includes(def.name))
+      .forEach((def: any) => {
+        (def.attributeDefs || []).forEach((attrDef: any) => {
+          const value = entity.attributes?.[attrDef.name];
+          if (attrDef.isUnique && value != null) {
+            uniqueAttributes[attrDef.name] = String(value);
+          }
+        });
+      });
+    return uniqueAttributes;
+  }, [entity, entityDefs]);
 
   const { name }: { name: string; found: boolean; key: any } =
     extractKeyValueFromEntity(entity);
@@ -280,7 +303,12 @@ const EntityDetailPage: React.FC = () => {
           />
         );
       case "similar":
-        return <SimilarEntitiesTab guid={guid as string} />;
+        return (
+          <SimilarEntitiesTab
+            typeName={entity?.typeName}
+            uniqueAttributes={similarUniqueAttributes}
+          />
+        );
       case "classification":
         return (
           <ClassificationsTab entity={entity} loading={loading} tags={tagObj} />
@@ -599,7 +627,7 @@ const EntityDetailPage: React.FC = () => {
             <LinkTab label="Properties" />-{" "}
             {isLineageRender && <LinkTab label="Lineage" />}
             <LinkTab label="Relationships" />
-            {semanticSearch && <LinkTab label="Similar" />}
+            {semanticSearch && <LinkTab label="Similar (Semantic)" />}
             <LinkTab label="Classifications" />
             <LinkTab label="Audits" />
             {!isEmpty(schemaRelationNames) && <LinkTab label="Schema" />}

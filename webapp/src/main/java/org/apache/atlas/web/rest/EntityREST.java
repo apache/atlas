@@ -1208,7 +1208,7 @@ public class EntityREST {
     }
 
     // attr:qualifiedName=db1@cl1 ==> { qualifiedName:db1@cl1 }
-    private Map<String, Object> getAttributes(HttpServletRequest request) {
+    static Map<String, Object> getAttributes(HttpServletRequest request) {
         Map<String, Object> attributes = new HashMap<>();
 
         if (MapUtils.isNotEmpty(request.getParameterMap())) {
@@ -1263,7 +1263,7 @@ public class EntityREST {
      * @param entityType the entity type
      * @param attributes attributes
      */
-    private void validateUniqueAttribute(AtlasEntityType entityType, Map<String, Object> attributes) throws AtlasBaseException {
+    static void validateUniqueAttribute(AtlasEntityType entityType, Map<String, Object> attributes) throws AtlasBaseException {
         if (MapUtils.isEmpty(attributes)) {
             throw new AtlasBaseException(AtlasErrorCode.ATTRIBUTE_UNIQUE_INVALID, entityType.getTypeName(), "");
         }

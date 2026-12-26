@@ -32,20 +32,31 @@ import DisplayImage from "@components/EntityDisplayImage";
 import { extractKeyValueFromEntity, serverError } from "@utils/Utils";
 import { entityStateReadOnly } from "@utils/Enum";
 
-const SimilarEntitiesTab = ({ guid }: { guid: string }) => {
-  const [loading, setLoading] = useState(true);
+type SimilarEntitiesTabProps = {
+  typeName: string;
+  uniqueAttributes: Record<string, string>;
+};
+
+const SimilarEntitiesTab = ({ typeName, uniqueAttributes }: SimilarEntitiesTabProps) => {
+  const hasUniqueKey = Boolean(typeName) && Object.keys(uniqueAttributes).length > 0;
+
+  const [loading, setLoading] = useState(hasUniqueKey);
   const [results, setResults] = useState<{ entity: any; score?: number }[]>(
     []
   );
   const toastId = useRef(null);
 
   useEffect(() => {
+    if (!hasUniqueKey) {
+      return;
+    }
+
     let cancelled = false;
 
     (async () => {
       try {
         setLoading(true);
-        const resp = await getSimilarEntities(guid);
+        const resp = await getSimilarEntities(typeName, uniqueAttributes);
         if (cancelled) {
           return;
         }
@@ -67,7 +78,15 @@ const SimilarEntitiesTab = ({ guid }: { guid: string }) => {
     return () => {
       cancelled = true;
     };
-  }, [guid]);
+  }, [hasUniqueKey, typeName, uniqueAttributes]);
+
+  if (!hasUniqueKey) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+        Similar search requires a unique attribute (e.g. qualifiedName) on this entity.
+      </Typography>
+    );
+  }
 
   if (loading) {
     return (

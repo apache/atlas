@@ -34,7 +34,7 @@ jest.mock('../commonApiUrl', () => ({
 	})
 }))
 
-import { searchApiUrl } from '../searchApiUrl'
+import { searchApiUrl, semanticSimilarApiUrl } from '../searchApiUrl'
 import { getBaseApiUrl } from '../commonApiUrl'
 
 const mockGetBaseApiUrl = getBaseApiUrl as jest.MockedFunction<typeof getBaseApiUrl>
@@ -86,6 +86,14 @@ describe('searchApiUrl', () => {
 		it('should handle searchType with special characters', () => {
 			const result = searchApiUrl('search-type_123')
 			expect(result).toBe('/mock-base-url/api/atlas/v2/search/search-type_123')
+		})
+	})
+
+	describe('semanticSimilarApiUrl', () => {
+		it('should return the unique-attribute similar URL for the type', () => {
+			expect(semanticSimilarApiUrl('hive_table')).toBe(
+				'/mock-base-url/api/atlas/v2/search/semantic/similar/uniqueAttribute/type/hive_table'
+			)
 		})
 	})
 })

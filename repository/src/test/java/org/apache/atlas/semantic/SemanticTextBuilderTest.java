@@ -93,7 +93,7 @@ public class SemanticTextBuilderTest {
     public void buildTextEmbedsOnlyKnownAttributesAndSkipsNonStringValues() {
         AtlasVertex vertex = mock(AtlasVertex.class);
         when(vertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList(
-                "__state", "Asset.owner", "hive_table.tableType", "hive_table.createTime", "__comment", "hive_table.comment")));
+                "__state", "Asset.owner", "Asset.displayName", "hive_table.tableType", "hive_table.createTime", "__comment", "hive_table.comment")));
         graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(vertex)).thenReturn("hive_table");
         graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(vertex), any(), eq(String.class)))
                 .thenReturn(null);

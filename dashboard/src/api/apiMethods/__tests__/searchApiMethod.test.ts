@@ -45,7 +45,9 @@ jest.mock('../fetchApi', () => ({
 const mockSearchApiUrl = jest.fn((type: string) => `/api/search/${type}`)
 
 jest.mock('../../apiUrlLinks/searchApiUrl', () => ({
-	searchApiUrl: (...args: any[]) => mockSearchApiUrl(...args)
+	searchApiUrl: (...args: any[]) => mockSearchApiUrl(...args),
+	semanticSimilarApiUrl: (typeName: string) =>
+		`/api/search/semantic/similar/uniqueAttribute/type/${typeName}`
 }))
 
 describe('searchApiMethod', () => {
@@ -204,13 +206,15 @@ describe('searchApiMethod', () => {
 	})
 
 	describe('getSimilarEntities', () => {
-		it('should GET similar entities with guid query param', async () => {
-			await getSimilarEntities('guid-123', { typeName: 'hive_table' })
+		it('should GET similar entities by unique attribute', async () => {
+			await getSimilarEntities('hive_table', { qualifiedName: 't@cl1' }, { topK: 5 })
 
-			expect(mockSearchApiUrl).toHaveBeenCalledWith('similar')
 			expect(mockFetchApi).toHaveBeenCalledWith(
-				'/api/search/similar',
-				{ method: 'GET', params: { guid: 'guid-123', typeName: 'hive_table' } }
+				'/api/search/semantic/similar/uniqueAttribute/type/hive_table',
+				{
+					method: 'GET',
+					params: { 'attr:qualifiedName': 't@cl1', topK: 5 }
+				}
 			)
 		})
 	})
