@@ -46,14 +46,14 @@ public class ImpalaIdentifierParser {
             return false;
         }
 
-        String[] tokens = inTableName.split(".");
+        String[] tokens = inTableName.split("\\.", -1);
         if (tokens.length > 2) {
             // valid value should be <dbName>.<tableName> or <tableName>
             return false;
         }
 
         for (String token : tokens) {
-            if (isReserved(token)) {
+            if (token.isEmpty() || isReserved(token)) {
                 return false;
             }
         }
