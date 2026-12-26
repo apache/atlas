@@ -77,7 +77,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -1409,6 +1411,50 @@ public class GlossaryServiceTest {
         } catch (Exception e) {
             fail("Test failed due to exception: " + e.getMessage());
         }
+    }
+
+    @Test
+    public void testGetAssignedEntitiesSortsBeforePagination() throws AtlasBaseException {
+        DataAccess        dataAccess = mock(DataAccess.class);
+        AtlasGlossaryTerm term       = new AtlasGlossaryTerm();
+
+        Set<AtlasRelatedObjectId> assignedEntities = new LinkedHashSet<>(Arrays.asList(
+                assignedEntity("guid-zebra", "zebra"),
+                assignedEntity("guid-mango", "mango"),
+                assignedEntity("guid-apple", "apple")));
+
+        term.setAssignedEntities(assignedEntities);
+
+        when(dataAccess.load(any(AtlasGlossaryTerm.class))).thenReturn(term);
+
+        GlossaryService service = new GlossaryService(dataAccess, null, null, null, mock(AtlasGlossaryDTO.class), null);
+
+        assertEquals(displayTexts(service.getAssignedEntities("term-guid", 0, 1, SortOrder.ASCENDING)),
+                Collections.singletonList("apple"));
+        assertEquals(displayTexts(service.getAssignedEntities("term-guid", 0, 1, SortOrder.DESCENDING)),
+                Collections.singletonList("zebra"));
+        assertEquals(displayTexts(service.getAssignedEntities("term-guid", 0, -1, SortOrder.ASCENDING)),
+                Arrays.asList("apple", "mango", "zebra"));
+    }
+
+    private static AtlasRelatedObjectId assignedEntity(String guid, String displayText) {
+        AtlasRelatedObjectId entity = new AtlasRelatedObjectId();
+
+        entity.setGuid(guid);
+        entity.setTypeName("test_type");
+        entity.setDisplayText(displayText);
+
+        return entity;
+    }
+
+    private static List<String> displayTexts(List<AtlasRelatedObjectId> entities) {
+        List<String> ret = new ArrayList<>();
+
+        for (AtlasRelatedObjectId entity : entities) {
+            ret.add(entity.getDisplayText());
+        }
+
+        return ret;
     }
 
     private void loadAllModelsWithRetry(String dirName) throws AtlasBaseException, IOException {

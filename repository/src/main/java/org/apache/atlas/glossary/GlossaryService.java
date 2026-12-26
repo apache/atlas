@@ -938,7 +938,7 @@ public class GlossaryService {
                         o2.getDisplayText().compareTo(o1.getDisplayText()));
             }
 
-            ret = new PaginationHelper<>(assignedEntities, offset, limit).getPaginatedList();
+            ret = new PaginationHelper<>(ret, offset, limit).getPaginatedList();
         } else {
             ret = Collections.emptyList();
         }
