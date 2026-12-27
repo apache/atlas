@@ -23,6 +23,7 @@ import org.apache.atlas.model.typedef.AtlasEntityDef;
 import org.apache.atlas.type.AtlasEntityType;
 import org.apache.atlas.type.AtlasType;
 import org.apache.atlas.type.AtlasTypeRegistry;
+import org.apache.atlas.utils.AtlasJson;
 import org.testng.annotations.Test;
 
 import java.lang.reflect.Method;
@@ -674,5 +675,33 @@ public class TestAtlasEntity {
         AtlasEntity entityFromNull = new AtlasEntity((AtlasEntity) null);
         assertNotNull(entityFromNull);
         assertNull(entityFromNull.getTypeName());
+    }
+
+    @Test
+    public void testIsProxyJsonRoundTrip() {
+        AtlasEntity entity = new AtlasEntity("hive_table");
+        entity.setIsProxy(Boolean.TRUE);
+
+        String json = AtlasJson.toJson(entity);
+
+        assertTrue(json.contains("\"proxy\":true"));
+
+        AtlasEntity result = AtlasJson.fromJson(json, AtlasEntity.class);
+
+        assertEquals(result.isProxy(), Boolean.TRUE);
+    }
+
+    @Test
+    public void testIsProxyLegacyProxyField() {
+        AtlasEntity result = AtlasJson.fromJson("{\"typeName\":\"hive_table\",\"proxy\":true}", AtlasEntity.class);
+
+        assertEquals(result.isProxy(), Boolean.TRUE);
+    }
+
+    @Test
+    public void testIsProxyField() {
+        AtlasEntity result = AtlasJson.fromJson("{\"typeName\":\"hive_table\",\"isProxy\":true}", AtlasEntity.class);
+
+        assertEquals(result.isProxy(), Boolean.TRUE);
     }
 }
