@@ -34,7 +34,7 @@ import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import java.text.DateFormat;
-import java.text.ParseException;
+import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -70,6 +70,7 @@ public class GremlinQueryComposer {
             dfs[i] = new SimpleDateFormat(formats[i]);
 
             dfs[i].setTimeZone(TimeZone.getTimeZone("UTC"));
+            dfs[i].setLenient(false);
         }
 
         return dfs;
@@ -481,10 +482,11 @@ public class GremlinQueryComposer {
 
     private long getDateFormat(String s) {
         for (DateFormat dateFormat : DSL_DATE_FORMAT.get()) {
-            try {
-                return dateFormat.parse(s).getTime();
-            } catch (ParseException ignored) {
-                // ignore
+            ParsePosition position = new ParsePosition(0);
+            Date          date     = dateFormat.parse(s, position);
+
+            if (date != null && position.getIndex() == s.length()) {
+                return date.getTime();
             }
         }
 

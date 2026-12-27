@@ -235,6 +235,18 @@ public class GremlinQueryComposerTest {
         String exMain = "g.V().has('__typeName', 'Table').as('t').has('Table.createTime', eq('%s')).dedup().limit(25).toList()";
         verify("Table as t where t.createTime = \"2017-12-12T02:35:58.440Z\" select t.name, t.owner", getExpected(exSel, String.format(exMain, "1513046158440")));
         verify("Table as t where t.createTime = \"2017-12-12\" select t.name, t.owner", getExpected(exSel, String.format(exMain, "1513036800000")));
+        verify("Table as t where t.createTime = \"2016-02-29\" select t.name, t.owner", getExpected(exSel, String.format(exMain, "1456704000000")));
+    }
+
+    @Test
+    public void whereClauseWithInvalidDate() {
+        verify("Table where createTime = \"2014-02-30\"", 1);
+        verify("Table where createTime = \"2017-02-29\"", 1);
+        verify("Table where createTime = \"2017-13-01\"", 1);
+        verify("Table where createTime = \"2017-12-12T25:00:00.000Z\"", 1);
+        verify("Table where createTime = \"2017-12-12T02:35:58\"", 1);
+        verify("Table where createTime = \"2017-12-12junk\"", 1);
+        verify("Table where createTime = \"2017-12-12T02:35:58.440Zjunk\"", 1);
     }
 
     @Test
