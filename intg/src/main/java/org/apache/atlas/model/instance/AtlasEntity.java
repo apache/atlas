@@ -17,6 +17,7 @@
  */
 package org.apache.atlas.model.instance;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -238,6 +239,7 @@ public class AtlasEntity extends AtlasStruct implements Serializable {
         return isProxy;
     }
 
+    @JsonAlias("proxy")
     public void setIsProxy(Boolean isProxy) {
         this.isProxy = isProxy;
     }
