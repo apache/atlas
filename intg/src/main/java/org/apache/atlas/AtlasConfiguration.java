@@ -69,6 +69,9 @@ public enum AtlasConfiguration {
     //search configuration
     SEARCH_MAX_LIMIT("atlas.search.maxlimit", 10000),
     SEARCH_DEFAULT_LIMIT("atlas.search.defaultlimit", 100),
+    SEARCH_LIKE_MAX_LENGTH("atlas.search.like.max.length", 256),
+    SEARCH_LIKE_MAX_WILDCARDS("atlas.search.like.max.wildcards", 32),
+    SEARCH_LIKE_CHAR_CLASS_MAX_LENGTH("atlas.search.like.char.class.max.length", 32),
 
     GLOSSARY_EXPORT_MAX_ROWS("atlas.glossary.export.max.rows", 5000),
 

@@ -126,6 +126,12 @@ public class AtlasDSL {
 
             queryContext.accept(new DSLVisitor(queryComposer));
 
+            AtlasBaseException fatalException = queryComposer.getFatalException();
+
+            if (fatalException != null) {
+                throw fatalException;
+            }
+
             processErrorList(queryComposer);
 
             return new GremlinQuery(queryComposer.get(), queryMetadata, queryComposer.clauses(), queryComposer.getSelectComposer());

@@ -70,6 +70,17 @@ atlas.search.defaultlimit=100
 atlas.search.maxlimit=10000`}
 </SyntaxHighlighter>
 
+DSL and basic search `LIKE` filters accept glob-style patterns (`*`, `?`, and simple `[...]` character classes). Patterns are converted to safe regex before search runs. Requests that exceed the limits below are rejected with HTTP 400.
+
+<SyntaxHighlighter wrapLines={true} language="bash" style={theme.dark}>
+{`# Maximum number of characters in a LIKE pattern (after quotes are stripped in DSL)
+atlas.search.like.max.length=256
+# Maximum number of wildcards per pattern (*, ?, and each [...] character class each count as one)
+atlas.search.like.max.wildcards=32
+# Maximum number of characters inside a single [...] character class body
+atlas.search.like.char.class.max.length=32`}
+</SyntaxHighlighter>
+
 
 ## Notification Configs
 Refer http://kafka.apache.org/documentation.html#configuration for Kafka configuration. All Kafka configs should be prefixed with 'atlas.kafka.'

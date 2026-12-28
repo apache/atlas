@@ -46,6 +46,7 @@ import org.apache.atlas.utils.TestLoadModelUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import javax.inject.Inject;
+import javax.ws.rs.core.Response;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -62,7 +63,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static org.apache.atlas.AtlasErrorCode.SEARCH_LIKE_INVALID_CHARACTER_CLASS;
+import static org.apache.atlas.AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED;
 import static org.apache.atlas.utils.TestLoadModelUtils.loadModelFromJson;
+import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.fail;
 
 public abstract class BasicTestSetup extends AtlasTestBase {
@@ -300,6 +304,32 @@ public abstract class BasicTestSetup extends AtlasTestBase {
         entity.setClassifications(Stream.of(traitNames).map(AtlasClassification::new).collect(Collectors.toList()));
 
         return entityStore.createOrUpdate(new AtlasEntityStream(new AtlasEntity.AtlasEntitiesWithExtInfo(entity)), false);
+    }
+
+    public static String likePatternExceedingMaxWildcards() {
+        StringBuilder pattern = new StringBuilder();
+
+        for (int i = 0; i <= AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt(); i++) {
+            pattern.append('?');
+        }
+
+        return pattern.toString();
+    }
+
+    public static String likePatternWithInvalidCharacterClass() {
+        return "table[a(b)]";
+    }
+
+    public static void assertSearchLikePatternLimitExceeded(AtlasBaseException e) {
+        assertEquals(e.getAtlasErrorCode(), SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED);
+        assertEquals(e.getAtlasErrorCode().getErrorCode(), "ATLAS-400-00-10C");
+        assertEquals(e.getAtlasErrorCode().getHttpCode().getStatusCode(), Response.Status.BAD_REQUEST.getStatusCode());
+    }
+
+    public static void assertSearchLikeInvalidCharacterClass(AtlasBaseException e) {
+        assertEquals(e.getAtlasErrorCode(), SEARCH_LIKE_INVALID_CHARACTER_CLASS);
+        assertEquals(e.getAtlasErrorCode().getErrorCode(), "ATLAS-400-00-10D");
+        assertEquals(e.getAtlasErrorCode().getHttpCode().getStatusCode(), Response.Status.BAD_REQUEST.getStatusCode());
     }
 
     public SearchParameters.FilterCriteria getSingleFilterCondition(String attName, SearchParameters.Operator op, String attrValue) {
