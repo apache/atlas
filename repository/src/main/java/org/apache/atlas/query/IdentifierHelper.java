@@ -130,27 +130,48 @@ public class IdentifierHelper {
             pattern = "";
         }
 
-        enforceLikePatternLimits(pattern);
+        int maxLength = AtlasConfiguration.SEARCH_LIKE_MAX_LENGTH.getInt();
 
-        StringBuilder regex = new StringBuilder();
-        int           i     = 0;
+        if (pattern.length() > maxLength) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max pattern length");
+        }
+
+        int           maxWildcards  = AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt();
+        int           wildcardCount = 0;
+        StringBuilder regex         = new StringBuilder(pattern.length());
+        int           i             = 0;
 
         while (i < pattern.length()) {
             char c = pattern.charAt(i);
 
             if (c == '[') {
-                i = appendLikeCharacterClass(pattern, i, regex);
+                int closeIndex = scanLikeCharacterClassEnd(pattern, i);
+
+                if (closeIndex < 0) {
+                    regex.append('\\').append('[');
+                } else {
+                    wildcardCount = incrementAndCheckWildcardLimit(wildcardCount, maxWildcards);
+                    regex.append(validateAndNormalizeLikeCharacterClass(pattern, i, closeIndex));
+                    i = closeIndex;
+                }
             } else if (c == ']') {
                 regex.append('\\').append(']');
             } else if (c == '*') {
+                int starRunEnd = i;
+
+                while (starRunEnd + 1 < pattern.length() && pattern.charAt(starRunEnd + 1) == '*') {
+                    starRunEnd++;
+                }
+
+                wildcardCount = incrementAndCheckWildcardLimit(wildcardCount, maxWildcards);
+
                 if (!endsWithDotStar(regex)) {
                     regex.append(".*");
                 }
 
-                while (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
-                    i++;
-                }
+                i = starRunEnd;
             } else if (c == '?') {
+                wildcardCount = incrementAndCheckWildcardLimit(wildcardCount, maxWildcards);
                 regex.append('.');
             } else if (mustEscapeLikeRegexChar(c)) {
                 regex.append('\\').append(c);
@@ -164,59 +185,12 @@ public class IdentifierHelper {
         return regex.toString();
     }
 
-    private static void enforceLikePatternLimits(String pattern) throws AtlasBaseException {
-        int maxLength = AtlasConfiguration.SEARCH_LIKE_MAX_LENGTH.getInt();
-
-        if (pattern.length() > maxLength) {
-            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max pattern length");
+    private static int incrementAndCheckWildcardLimit(int wildcardCount, int maxWildcards) throws AtlasBaseException {
+        if (++wildcardCount > maxWildcards) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max wildcards");
         }
 
-        int maxWildcards   = AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt();
-        int wildcardCount  = 0;
-        int i              = 0;
-
-        while (i < pattern.length()) {
-            char c = pattern.charAt(i);
-
-            if (c == '[') {
-                wildcardCount++;
-                i = skipLikeCharacterClassForCount(pattern, i);
-            } else if (c == '*') {
-                wildcardCount++;
-
-                while (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
-                    i++;
-                }
-            } else if (c == '?') {
-                wildcardCount++;
-            }
-
-            if (wildcardCount > maxWildcards) {
-                throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max wildcards");
-            }
-
-            i++;
-        }
-    }
-
-    private static int skipLikeCharacterClassForCount(String pattern, int openBracketIndex) throws AtlasBaseException {
-        int closeIndex = findLikeCharacterClassEnd(pattern, openBracketIndex);
-
-        return closeIndex < 0 ? openBracketIndex : closeIndex;
-    }
-
-    private static int appendLikeCharacterClass(String pattern, int openBracketIndex, StringBuilder regex) throws AtlasBaseException {
-        int closeIndex = findLikeCharacterClassEnd(pattern, openBracketIndex);
-
-        if (closeIndex < 0) {
-            regex.append('\\').append('[');
-
-            return openBracketIndex;
-        }
-
-        regex.append(validateAndNormalizeLikeCharacterClass(pattern, openBracketIndex, closeIndex));
-
-        return closeIndex;
+        return wildcardCount;
     }
 
     /**
@@ -292,23 +266,22 @@ public class IdentifierHelper {
     /**
      * @return index of closing {@code ]}, or {@code -1} if unclosed
      */
-    private static int findLikeCharacterClassEnd(String pattern, int openBracketIndex) throws AtlasBaseException {
+    private static int scanLikeCharacterClassEnd(String pattern, int openBracketIndex) throws AtlasBaseException {
         int maxClassLen = AtlasConfiguration.SEARCH_LIKE_CHAR_CLASS_MAX_LENGTH.getInt();
         int i           = openBracketIndex + 1;
         int bodyLen     = 0;
 
         while (i < pattern.length() && pattern.charAt(i) != ']') {
             bodyLen++;
-
-            if (bodyLen > maxClassLen) {
-                throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max character class length");
-            }
-
             i++;
         }
 
         if (i >= pattern.length()) {
             return -1;
+        }
+
+        if (bodyLen > maxClassLen) {
+            throw new AtlasBaseException(AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED, "max character class length");
         }
 
         return i;

@@ -90,6 +90,49 @@ public class IdentifierHelperTest {
         assertInvalidLike(overlongCharClass.toString(), AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED);
     }
 
+    @Test
+    public void likePatternToRegex_unclosedBracketsDoNotCountAsWildcards() throws AtlasBaseException {
+        int maxWildcards = AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt();
+        StringBuilder pattern = new StringBuilder();
+
+        for (int i = 0; i < maxWildcards; i++) {
+            pattern.append('?');
+        }
+
+        for (int i = 0; i < maxWildcards + 1; i++) {
+            pattern.append('[');
+        }
+
+        IdentifierHelper.likePatternToRegex(pattern.toString(), false);
+    }
+
+    @Test
+    public void likePatternToRegex_consecutiveAsterisksCountAsOneWildcard() throws AtlasBaseException {
+        int maxWildcards = AtlasConfiguration.SEARCH_LIKE_MAX_WILDCARDS.getInt();
+
+        StringBuilder oneRun = new StringBuilder("a");
+
+        for (int i = 0; i < maxWildcards + 5; i++) {
+            oneRun.append('*');
+        }
+
+        oneRun.append('b');
+
+        assertEquals(IdentifierHelper.likePatternToRegex(oneRun.toString(), false), "a.*b");
+
+        StringBuilder maxRuns = new StringBuilder();
+
+        for (int i = 0; i < maxWildcards; i++) {
+            maxRuns.append('a').append("***");
+        }
+
+        IdentifierHelper.likePatternToRegex(maxRuns.toString(), false);
+
+        maxRuns.append('a').append("***");
+
+        assertInvalidLike(maxRuns.toString(), AtlasErrorCode.SEARCH_LIKE_PATTERN_LIMIT_EXCEEDED);
+    }
+
     private static void assertInvalidLike(String pattern, AtlasErrorCode expectedCode) {
         try {
             IdentifierHelper.likePatternToRegex(pattern, false);

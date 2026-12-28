@@ -33,7 +33,6 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class SearchPredicateUtil {
@@ -388,7 +387,7 @@ public class SearchPredicateUtil {
             if (attrName == null || attrClass == null || attrVal == null) {
                 return ALWAYS_FALSE;
             } else if (String.class.isAssignableFrom(attrClass)) {
-                return StringPredicate.getContainsPredicate(attrName, attrClass, (String) attrVal);
+                return StringPredicate.getRegexPredicate(attrName, attrClass, (String) attrVal);
             } else {
                 return ALWAYS_FALSE;
             }
@@ -1294,12 +1293,11 @@ public class SearchPredicateUtil {
         }
 
         static ElementAttributePredicate getRegexPredicate(String attrName, Class<?> attrClass, String value) {
+            final Pattern compiledPattern = Pattern.compile(value, Pattern.CASE_INSENSITIVE);
+
             return new StringPredicate(attrName, attrClass, value) {
                 protected boolean compareValue(Object vertexAttrVal) {
-                    Pattern pattern = Pattern.compile(value, Pattern.CASE_INSENSITIVE);
-                    Matcher matcher = pattern.matcher((String) vertexAttrVal);
-
-                    return matcher.matches();
+                    return compiledPattern.matcher((String) vertexAttrVal).matches();
                 }
             };
         }

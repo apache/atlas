@@ -590,7 +590,7 @@ public abstract class SearchProcessor {
         }
     }
 
-    protected Predicate constructInMemoryPredicate(Set<? extends AtlasStructType> structTypes, FilterCriteria filterCriteria, Set<String> indexAttributes) {
+    protected Predicate constructInMemoryPredicate(Set<? extends AtlasStructType> structTypes, FilterCriteria filterCriteria, Set<String> indexAttributes) throws AtlasBaseException {
         Predicate ret = null;
 
         if (filterCriteria != null) {
@@ -977,7 +977,7 @@ public abstract class SearchProcessor {
         return EMPTY_STRING;
     }
 
-    private Predicate toInMemoryPredicate(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes) {
+    private Predicate toInMemoryPredicate(Set<? extends AtlasStructType> structTypes, FilterCriteria criteria, Set<String> indexAttributes) throws AtlasBaseException {
         Set<String> filterAttributes = new HashSet<>(indexAttributes);
 
         if (criteria.getCondition() != null && CollectionUtils.isNotEmpty(criteria.getCriterion())) {
@@ -1036,6 +1036,10 @@ public abstract class SearchProcessor {
                     }
                 }
             } catch (AtlasBaseException e) {
+                if (IdentifierHelper.isFatalLikePatternError(e.getAtlasErrorCode())) {
+                    throw e;
+                }
+
                 LOG.warn(e.getMessage());
             }
         }
@@ -1168,7 +1172,7 @@ public abstract class SearchProcessor {
         return ret;
     }
 
-    private Predicate toInMemoryPredicate(AtlasStructType type, String attrName, SearchParameters.Operator op, String attrVal) {
+    private Predicate toInMemoryPredicate(AtlasStructType type, String attrName, SearchParameters.Operator op, String attrVal) throws AtlasBaseException {
         Predicate                          ret       = null;
         AtlasAttribute                     attribute = type.getAttribute(attrName);
         ElementAttributePredicateGenerator predicate = OPERATOR_PREDICATE_MAP.get(op);
@@ -1176,7 +1180,7 @@ public abstract class SearchProcessor {
         if (attribute != null && predicate != null) {
             final AtlasType attrType   = attribute.getAttributeType();
             final Class<?>  attrClass;
-            final Object    attrValue;
+            Object          attrValue;
             Object          attrValue2 = null;
 
             // Some operators support null comparison, thus the parsing has to be conditional
@@ -1251,6 +1255,10 @@ public abstract class SearchProcessor {
 
                     attrValue = attrVal;
                     break;
+            }
+
+            if (op == SearchParameters.Operator.LIKE && String.class.isAssignableFrom(attrClass) && attrValue != null) {
+                attrValue = IdentifierHelper.likePatternToRegex((String) attrValue, false);
             }
 
             String vertexPropertyName = attribute.getVertexPropertyName();
