@@ -1129,6 +1129,61 @@ public class TestAtlasTypeRegistry {
     }
 
     @Test
+    public void testTypeDefNamedAsBuiltInTypeDoesNotShadowBuiltInType() throws AtlasBaseException {
+        AtlasTypeRegistry          typeRegistry = new AtlasTypeRegistry();
+        AtlasTransientTypeRegistry ttr          = null;
+        boolean                    commit       = false;
+
+        AtlasEnumDef   dateEnum  = new AtlasEnumDef("date", "enum shadowing built-in date", "1.0", Arrays.asList(new AtlasEnumElementDef("A", null, 1), new AtlasEnumElementDef("B", null, 2)));
+        AtlasEnumDef   intEnum   = new AtlasEnumDef("int", "enum shadowing built-in int", "1.0", Arrays.asList(new AtlasEnumElementDef("X", null, 1), new AtlasEnumElementDef("Y", null, 2)));
+        AtlasEntityDef tableType = new AtlasEntityDef("test_table");
+
+        tableType.addAttribute(new AtlasAttributeDef("createTime", "date"));
+        tableType.addAttribute(new AtlasAttributeDef("retention", "int"));
+
+        try {
+            ttr = typeRegistry.lockTypeRegistryForUpdate();
+
+            ttr.addTypes(new AtlasTypesDef(Arrays.asList(dateEnum, intEnum), Collections.emptyList(), Collections.emptyList(), Collections.singletonList(tableType)));
+
+            commit = true;
+        } finally {
+            typeRegistry.releaseTypeRegistryForUpdate(ttr, commit);
+        }
+
+        assertTrue(typeRegistry.getType("date") instanceof AtlasBuiltInTypes.AtlasDateType);
+        assertTrue(typeRegistry.getType("int") instanceof AtlasBuiltInTypes.AtlasIntType);
+
+        AtlasEntityType entityType = typeRegistry.getEntityTypeByName("test_table");
+
+        assertTrue(entityType.getAttributeType("createTime") instanceof AtlasBuiltInTypes.AtlasDateType);
+        assertTrue(entityType.getAttributeType("retention") instanceof AtlasBuiltInTypes.AtlasIntType);
+        assertTrue(entityType.getAttributeType("createTime").isValidValue(1675967400000L));
+        assertTrue(entityType.getAttributeType("retention").isValidValue(0));
+
+        // enum-defs stay visible, so that they can be listed and deleted
+        assertNotNull(typeRegistry.getEnumDefByName("date"));
+        assertNotNull(typeRegistry.getEnumDefByName("int"));
+
+        try {
+            commit = false;
+            ttr    = typeRegistry.lockTypeRegistryForUpdate();
+
+            ttr.removeTypeByName("date");
+            ttr.removeTypeByName("int");
+
+            commit = true;
+        } finally {
+            typeRegistry.releaseTypeRegistryForUpdate(ttr, commit);
+        }
+
+        assertNull(typeRegistry.getEnumDefByName("date"));
+        assertNull(typeRegistry.getEnumDefByName("int"));
+        assertTrue(typeRegistry.getType("date") instanceof AtlasBuiltInTypes.AtlasDateType);
+        assertTrue(typeRegistry.getType("int") instanceof AtlasBuiltInTypes.AtlasIntType);
+    }
+
+    @Test
     public void testProtectedConstructor() {
         AtlasTypeRegistry baseRegistry = new AtlasTypeRegistry();
 

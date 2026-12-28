@@ -1095,7 +1095,11 @@ public class AtlasTypeRegistry {
                 }
 
                 if (StringUtils.isNotEmpty(typeDef.getName())) {
-                    typeNameMap.put(typeDef.getName(), type);
+                    if (AtlasTypeUtil.isBuiltInType(typeDef.getName())) {
+                        LOG.warn("{} type-def '{}' has the name of a built-in type; it will not be used for type resolution. Delete this type-def", typeDef.getCategory(), typeDef.getName());
+                    } else {
+                        typeNameMap.put(typeDef.getName(), type);
+                    }
                 }
 
                 if (StringUtils.isNotEmpty(type.getServiceType())) {
@@ -1133,7 +1137,7 @@ public class AtlasTypeRegistry {
                 typeGuidMap.remove(currGuid);
             }
 
-            if (typeName != null && newGuid != null) {
+            if (typeName != null && newGuid != null && !AtlasTypeUtil.isBuiltInType(typeName)) {
                 AtlasType type = typeNameMap.get(typeName);
 
                 if (type != null) {
@@ -1149,7 +1153,7 @@ public class AtlasTypeRegistry {
         }
 
         public void removeTypeByName(String name) {
-            if (name != null) {
+            if (name != null && !AtlasTypeUtil.isBuiltInType(name)) {
                 typeNameMap.remove(name);
             }
         }
