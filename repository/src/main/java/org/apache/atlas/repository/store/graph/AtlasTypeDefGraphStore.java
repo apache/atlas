@@ -269,6 +269,8 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
     @Override
     @GraphTransaction
     public AtlasClassificationDef updateClassificationDefByName(String name, AtlasClassificationDef classificationDef) throws AtlasBaseException {
+        validateClassificationDefHasNoSubTypes(classificationDef);
+
         AtlasTransientTypeRegistry ttr = lockTypeRegistryAndReleasePostCommit();
 
         tryUpdateByName(name, classificationDef, ttr);
@@ -279,6 +281,8 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
     @Override
     @GraphTransaction
     public AtlasClassificationDef updateClassificationDefByGuid(String guid, AtlasClassificationDef classificationDef) throws AtlasBaseException {
+        validateClassificationDefHasNoSubTypes(classificationDef);
+
         AtlasTransientTypeRegistry ttr = lockTypeRegistryAndReleasePostCommit();
 
         tryUpdateByGUID(guid, classificationDef, ttr);
@@ -423,6 +427,7 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
         }
 
         AtlasTransientTypeRegistry ttr = lockTypeRegistryAndReleasePostCommit();
+        validateClassificationDefsHaveNoSubTypes(typesDef);
         tryTypeCreation(typesDef, ttr);
 
         AtlasTypesDef ret = addToGraphStore(typesDef, ttr);
@@ -460,6 +465,7 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
         }
 
         AtlasTransientTypeRegistry ttr = lockTypeRegistryAndReleasePostCommit();
+        validateClassificationDefsHaveNoSubTypes(typesDef);
 
         // Translate any NOT FOUND errors to BAD REQUEST
         try {
@@ -506,6 +512,9 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
     @GraphTransaction
     public AtlasTypesDef createUpdateTypesDef(AtlasTypesDef typesToCreate, AtlasTypesDef typesToUpdate) throws AtlasBaseException {
         LOG.debug("==> AtlasTypeDefGraphStore.createUpdateTypesDef({}, {})", typesToCreate, typesToUpdate);
+
+        validateClassificationDefsHaveNoSubTypes(typesToCreate);
+        validateClassificationDefsHaveNoSubTypes(typesToUpdate);
 
         AtlasTransientTypeRegistry ttr = lockTypeRegistryAndReleasePostCommit();
 
@@ -1185,6 +1194,20 @@ public abstract class AtlasTypeDefGraphStore implements AtlasTypeDefStore {
         }
 
         return ret;
+    }
+
+    private void validateClassificationDefsHaveNoSubTypes(AtlasTypesDef typesDef) throws AtlasBaseException {
+        if (typesDef != null && CollectionUtils.isNotEmpty(typesDef.getClassificationDefs())) {
+            for (AtlasClassificationDef classificationDef : typesDef.getClassificationDefs()) {
+                validateClassificationDefHasNoSubTypes(classificationDef);
+            }
+        }
+    }
+
+    private void validateClassificationDefHasNoSubTypes(AtlasClassificationDef classificationDef) throws AtlasBaseException {
+        if (classificationDef != null && CollectionUtils.isNotEmpty(classificationDef.getSubTypes())) {
+            throw new AtlasBaseException(AtlasErrorCode.CLASSIFICATIONDEF_SUBTYPES_NOT_ALLOWED, classificationDef.getName());
+        }
     }
 
     private void tryUpdateByName(String name, AtlasBaseTypeDef typeDef, AtlasTransientTypeRegistry ttr) throws AtlasBaseException {

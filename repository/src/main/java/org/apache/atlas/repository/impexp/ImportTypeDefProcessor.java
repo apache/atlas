@@ -61,6 +61,8 @@ public class ImportTypeDefProcessor {
 
         for (AtlasClassificationDef def : typesDef.getClassificationDefs()) {
             def.setGuid(null);
+            // subTypes is derived on read; export bundles include it for convenience — ignore on import create
+            def.setSubTypes(null);
         }
 
         for (AtlasEnumDef def : typesDef.getEnumDefs()) {
