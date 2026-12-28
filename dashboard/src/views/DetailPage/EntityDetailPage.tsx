@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { Divider, IconButton, Stack, Tabs, Typography } from "@mui/material";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import DisplayImage from "@components/EntityDisplayImage";
@@ -64,6 +64,9 @@ const ReplicationAuditTable = lazy(
 const ProfileTab = lazy(() => import("./EntityDetailTabs/ProfileTab"));
 const TaskTab = lazy(() => import("./EntityDetailTabs/TaskTab"));
 const LineageTab = lazy(() => import("./EntityDetailTabs/LineageTab"));
+const SimilarEntitiesTab = lazy(
+  () => import("./EntityDetailTabs/SimilarEntitiesTab")
+);
 
 const tabFallback = (
   <Stack direction="column" spacing={2} sx={{ p: 2 }}>
@@ -77,7 +80,7 @@ const EntityDetailPage: React.FC = () => {
   const searchParams = new URLSearchParams(location.search);
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const { taskTabEnabled = {}, uiTaskTabEnabled } = globalSessionData || {};
+  const { taskTabEnabled = {}, uiTaskTabEnabled, semanticSearch } = globalSessionData || {};
   const activeTab: string | undefined | null = searchParams.get("tabActive");
   const { detailPageData, loading }: any = useAppSelector(
     (state: any) => state.detailPage,
@@ -112,6 +115,29 @@ const EntityDetailPage: React.FC = () => {
         (g: any) => Array.isArray(g?.terms) && g.terms.length > 0,
       )
     : false;
+
+  const similarUniqueAttributes = useMemo(() => {
+    const uniqueAttributes: Record<string, string> = {};
+    if (!entity?.typeName || !Array.isArray(entityDefs)) {
+      return uniqueAttributes;
+    }
+    const typeDef = entityDefs.find((def: any) => def.name === entity.typeName);
+    const typeNames = [
+      entity.typeName,
+      ...getNestedSuperTypes({ data: typeDef, collection: entityDefs })
+    ];
+    entityDefs
+      .filter((def: any) => typeNames.includes(def.name))
+      .forEach((def: any) => {
+        (def.attributeDefs || []).forEach((attrDef: any) => {
+          const value = entity.attributes?.[attrDef.name];
+          if (attrDef.isUnique && value != null) {
+            uniqueAttributes[attrDef.name] = String(value);
+          }
+        });
+      });
+    return uniqueAttributes;
+  }, [entity, entityDefs]);
 
   const { name }: { name: string; found: boolean; key: any } =
     extractKeyValueFromEntity(entity);
@@ -153,6 +179,7 @@ const EntityDetailPage: React.FC = () => {
   let allTabs = [
     "properties",
     "relationship",
+    "similar",
     "classification",
     "audit",
     "pendingTask",
@@ -160,7 +187,7 @@ const EntityDetailPage: React.FC = () => {
   let tabsName = [...allTabs];
 
   const addTab = (tabs: string) => {
-    return tabsName.splice(tabsName.includes("lineage") ? 5 : 4, 0, tabs);
+    return tabsName.splice(tabsName.indexOf("audit") + 1, 0, tabs);
   };
 
   const removeTab = (tabs: string) => {
@@ -176,6 +203,10 @@ const EntityDetailPage: React.FC = () => {
     tabsName.splice(1, 0, "lineage");
   } else {
     removeTab("lineage");
+  }
+
+  if (!semanticSearch) {
+    removeTab("similar");
   }
 
   if (!isEmpty(schemaRelationNames)) {
@@ -269,6 +300,13 @@ const EntityDetailPage: React.FC = () => {
             entity={entity}
             referredEntities={referredEntities}
             loading={loading}
+          />
+        );
+      case "similar":
+        return (
+          <SimilarEntitiesTab
+            typeName={entity?.typeName}
+            uniqueAttributes={similarUniqueAttributes}
           />
         );
       case "classification":
@@ -589,6 +627,7 @@ const EntityDetailPage: React.FC = () => {
             <LinkTab label="Properties" />-{" "}
             {isLineageRender && <LinkTab label="Lineage" />}
             <LinkTab label="Relationships" />
+            {semanticSearch && <LinkTab label="Similar (Semantic)" />}
             <LinkTab label="Classifications" />
             <LinkTab label="Audits" />
             {!isEmpty(schemaRelationNames) && <LinkTab label="Schema" />}

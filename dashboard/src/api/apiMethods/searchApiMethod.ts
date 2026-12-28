@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { searchApiUrl } from "../apiUrlLinks/searchApiUrl";
+import { searchApiUrl, semanticSimilarApiUrl } from "../apiUrlLinks/searchApiUrl";
 import { fetchApi } from "./fetchApi";
 import { serializeRelationshipSearchParams } from "@utils/relationshipSearchQuery";
 
@@ -25,6 +25,28 @@ const getBasicSearchResult = (params: any, searchType: string | null) => {
     ...params
   };
   return fetchApi(searchApiUrl(searchType || ""), config);
+};
+
+const getSemanticSearchResult = (params: { data: Record<string, unknown> }) => {
+  return fetchApi(searchApiUrl("semantic"), {
+    method: "POST",
+    ...params
+  });
+};
+
+const getSimilarEntities = (
+  typeName: string,
+  uniqueAttributes: Record<string, string>,
+  params: Record<string, unknown> = {}
+) => {
+  const attrParams: Record<string, string> = {};
+  for (const [name, value] of Object.entries(uniqueAttributes)) {
+    attrParams[`attr:${name}`] = value;
+  }
+  return fetchApi(semanticSimilarApiUrl(typeName), {
+    method: "GET",
+    params: { ...attrParams, ...params }
+  });
 };
 const getRelationShipResult = (params: any) => {
   const config: any = {
@@ -109,6 +131,8 @@ const getLatestEntities = () => {
 
 export {
 	getBasicSearchResult,
+	getSemanticSearchResult,
+	getSimilarEntities,
 	getRelationShipResult,
 	getGlobalSearchResult,
 	getRelationShip,

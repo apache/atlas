@@ -112,6 +112,8 @@ export const TableFilter = ({
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
   const searchType = searchParams.get("searchType");
+  // saved searches and CSV download only support basic and DSL searches
+  const isSemanticSearch = searchType === "semantic";
   const toastId: any = useRef(null);
   const [openModal, setOpenModal] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
@@ -367,7 +369,7 @@ export const TableFilter = ({
               </CustomButton>
             </>
           )}
-          {allTableFilters && (
+          {allTableFilters && !isSemanticSearch && (
             <LightTooltip title="Save as custom filter">
               <CustomButton
                 variant="outlined"
@@ -455,7 +457,7 @@ export const TableFilter = ({
             </>
           )}
 
-          {allTableFilters && memoizedData?.length > 0 && (
+          {allTableFilters && !isSemanticSearch && memoizedData?.length > 0 && (
             <CustomButton
               variant="outlined"
               className={loading ? "cursor-not-allowed" : "cursor-pointer"}

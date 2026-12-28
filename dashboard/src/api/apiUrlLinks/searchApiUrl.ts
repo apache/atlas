@@ -27,4 +27,8 @@ const searchApiUrl = (searchType: string) => {
   }
 };
 
-export { searchApiUrl };
+const semanticSimilarApiUrl = (typeName: string) => {
+  return `${searchApiUrl("semantic")}/similar/uniqueAttribute/type/${typeName}`;
+};
+
+export { searchApiUrl, semanticSimilarApiUrl };

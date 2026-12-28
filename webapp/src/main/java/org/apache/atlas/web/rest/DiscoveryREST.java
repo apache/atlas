@@ -27,6 +27,7 @@ import org.apache.atlas.authorize.AtlasAuthorizationUtils;
 import org.apache.atlas.discovery.AtlasDiscoveryService;
 import org.apache.atlas.discovery.EntityDiscoveryService;
 import org.apache.atlas.exception.AtlasBaseException;
+import org.apache.atlas.model.TypeCategory;
 import org.apache.atlas.model.discovery.AtlasQuickSearchResult;
 import org.apache.atlas.model.discovery.AtlasSearchResult;
 import org.apache.atlas.model.discovery.AtlasSearchResultDownloadStatus;
@@ -35,8 +36,11 @@ import org.apache.atlas.model.discovery.QuickSearchParameters;
 import org.apache.atlas.model.discovery.RelationshipSearchParameters;
 import org.apache.atlas.model.discovery.SearchParameters;
 import org.apache.atlas.model.discovery.SearchParameters.FilterCriteria;
+import org.apache.atlas.model.discovery.SemanticSearchParameters;
+import org.apache.atlas.model.discovery.SimilarEntitySearchParameters;
 import org.apache.atlas.model.profile.AtlasUserSavedSearch;
 import org.apache.atlas.repository.Constants;
+import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.atlas.repository.store.graph.v2.tasks.searchdownload.SearchResultDownloadTask;
 import org.apache.atlas.server.common.util.Servlets;
 import org.apache.atlas.type.AtlasEntityType;
@@ -1029,5 +1033,83 @@ public class DiscoveryREST {
         DateTimeFormatter formatter     = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss.SSS");
 
         return formatter.format(localDateTime);
+    }
+
+    /**
+     * Semantic search using vector similarity.
+     */
+    @POST
+    @Path("/semantic")
+    @Timed
+    public AtlasSearchResult semanticSearch(SemanticSearchParameters searchParameters) throws AtlasBaseException {
+        AtlasPerfTracer perf = null;
+
+        try {
+            if (AtlasPerfTracer.isPerfTraceEnabled(PERF_LOG)) {
+                perf = AtlasPerfTracer.getPerfTracer(PERF_LOG, "DiscoveryREST.semanticSearch(" + searchParameters + ")");
+            }
+
+            Servlets.validateQueryParamLength("query", searchParameters != null ? searchParameters.getQuery() : null);
+
+            return discoveryService.semanticSearch(searchParameters);
+        } finally {
+            AtlasPerfTracer.log(perf);
+        }
+    }
+
+    /**
+     * Find entities similar to the entity identified by type and unique attribute(s) (semantic / vector search).
+     * <p>
+     * Unique attributes are passed as {@code attr:<attrName>=<attrValue>} query parameters,
+     * same as {@link EntityREST#getByUniqueAttributes(String, boolean, boolean, HttpServletRequest)}.
+     * Example: {@code GET .../semantic/similar/uniqueAttribute/type/hive_table?attr:qualifiedName=db@cl1&topK=10}
+     * <p>
+     * Optional query {@code typeName} filters similar <em>results</em> (not the seed entity in the path).
+     */
+    @GET
+    @Path("/semantic/similar/uniqueAttribute/type/{typeName}")
+    @Timed
+    public AtlasSearchResult semanticSimilarByUniqueAttribute(@PathParam("typeName") String typeName,
+                                                              @QueryParam("typeName") String resultTypeName,
+                                                              @QueryParam("excludeDeletedEntities") @DefaultValue("true") boolean excludeDeletedEntities,
+                                                              @QueryParam("includeSubTypes") @DefaultValue("true") boolean includeSubTypes,
+                                                              @QueryParam("topK") int topK, // 0: atlas.semantic.search.default.topK
+                                                              @QueryParam("minScore") double minScore, // 0: atlas.semantic.search.min.score
+                                                              @QueryParam("attributes") Set<String> attributes,
+                                                              @Context HttpServletRequest servletRequest) throws AtlasBaseException {
+        AtlasPerfTracer perf = null;
+
+        try {
+            Servlets.validateQueryParamLength("typeName", typeName);
+
+            AtlasEntityType entityType = typeRegistry.getEntityTypeByName(typeName);
+
+            if (entityType == null) {
+                throw new AtlasBaseException(AtlasErrorCode.TYPE_NAME_INVALID, TypeCategory.ENTITY.name(), typeName);
+            }
+
+            Map<String, Object> uniqAttributes = EntityREST.getAttributes(servletRequest);
+
+            EntityREST.validateUniqueAttribute(entityType, uniqAttributes);
+
+            String guid = AtlasGraphUtilsV2.getGuidByUniqueAttributes(entityType, uniqAttributes);
+
+            if (AtlasPerfTracer.isPerfTraceEnabled(PERF_LOG)) {
+                perf = AtlasPerfTracer.getPerfTracer(PERF_LOG,
+                        "DiscoveryREST.semanticSimilarByUniqueAttribute(" + typeName + "," + uniqAttributes + ")");
+            }
+
+            SimilarEntitySearchParameters searchParameters = new SimilarEntitySearchParameters();
+            searchParameters.setTypeName(resultTypeName);
+            searchParameters.setExcludeDeletedEntities(excludeDeletedEntities);
+            searchParameters.setIncludeSubTypes(includeSubTypes);
+            searchParameters.setTopK(topK);
+            searchParameters.setMinScore(minScore);
+            searchParameters.setAttributes(attributes);
+
+            return discoveryService.similarEntities(guid, searchParameters);
+        } finally {
+            AtlasPerfTracer.log(perf);
+        }
     }
 }

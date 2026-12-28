@@ -719,6 +719,54 @@ describe('SearchResult', () => {
     }, 30000);
 
 
+    it('should page through semantic hits locally and forward selected attributes', async () => {
+      const hits = Array.from({ length: 25 }, (_, i) => ({
+        score: 1 - i / 100,
+        entity: {
+          guid: `guid-${i + 1}`,
+          typeName: 'hive_table',
+          status: 'ACTIVE',
+          attributes: { name: `semantic_hit_${i + 1}` },
+          classificationNames: [],
+          meanings: []
+        }
+      }));
+      (searchApiMethod.getSemanticSearchResult as jest.Mock).mockResolvedValue({ data: { fullTextResult: hits } });
+
+      const searchParams = new URLSearchParams({
+        searchType: 'semantic',
+        type: 'hive_table',
+        query: 'customer orders',
+        attributes: 'tableType',
+        pageLimit: '10',
+        pageOffset: '10'
+      });
+
+      await act(async () => {
+        renderWithProviders(<SearchResult />, { searchParams });
+      });
+
+      await waitFor(() => {
+        expect(searchApiMethod.getSemanticSearchResult).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              query: 'customer orders',
+              typeName: 'hive_table',
+              attributes: expect.arrayContaining(['tableType'])
+            })
+          })
+        );
+      }, { timeout: 15000 });
+
+      await waitFor(() => {
+        expect(screen.getByText('semantic_hit_11')).toBeInTheDocument();
+      }, { timeout: 15000 });
+      expect(screen.getByText('semantic_hit_20')).toBeInTheDocument();
+      expect(screen.queryByText('semantic_hit_10')).not.toBeInTheDocument();
+      expect(screen.queryByText('semantic_hit_21')).not.toBeInTheDocument();
+      expect(screen.getByTestId('page-count')).toHaveTextContent('3');
+    }, 30000);
+
     it('should handle successful search response', async () => {
       await act(async () => {
         renderWithProviders(<SearchResult />);

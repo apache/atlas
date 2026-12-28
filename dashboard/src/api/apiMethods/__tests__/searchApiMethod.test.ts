@@ -28,6 +28,8 @@
 
 import {
 	getBasicSearchResult,
+	getSemanticSearchResult,
+	getSimilarEntities,
 	getRelationShipResult,
 	getGlobalSearchResult,
 	getRelationShip
@@ -43,7 +45,9 @@ jest.mock('../fetchApi', () => ({
 const mockSearchApiUrl = jest.fn((type: string) => `/api/search/${type}`)
 
 jest.mock('../../apiUrlLinks/searchApiUrl', () => ({
-	searchApiUrl: (...args: any[]) => mockSearchApiUrl(...args)
+	searchApiUrl: (...args: any[]) => mockSearchApiUrl(...args),
+	semanticSimilarApiUrl: (typeName: string) =>
+		`/api/search/semantic/similar/uniqueAttribute/type/${typeName}`
 }))
 
 describe('searchApiMethod', () => {
@@ -184,6 +188,33 @@ describe('searchApiMethod', () => {
 			expect(mockFetchApi).toHaveBeenCalledWith(
 				expect.any(String),
 				expect.objectContaining(params)
+			)
+		})
+	})
+
+	describe('getSemanticSearchResult', () => {
+		it('should POST to semantic search endpoint', async () => {
+			const body = { query: 'revenue table', topK: 10 }
+			await getSemanticSearchResult({ data: body })
+
+			expect(mockSearchApiUrl).toHaveBeenCalledWith('semantic')
+			expect(mockFetchApi).toHaveBeenCalledWith(
+				'/api/search/semantic',
+				expect.objectContaining({ method: 'POST', data: body })
+			)
+		})
+	})
+
+	describe('getSimilarEntities', () => {
+		it('should GET similar entities by unique attribute', async () => {
+			await getSimilarEntities('hive_table', { qualifiedName: 't@cl1' }, { topK: 5 })
+
+			expect(mockFetchApi).toHaveBeenCalledWith(
+				'/api/search/semantic/similar/uniqueAttribute/type/hive_table',
+				{
+					method: 'GET',
+					params: { 'attr:qualifiedName': 't@cl1', topK: 5 }
+				}
 			)
 		})
 	})

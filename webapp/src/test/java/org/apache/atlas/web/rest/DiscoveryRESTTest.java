@@ -26,8 +26,11 @@ import org.apache.atlas.model.discovery.AtlasSuggestionsResult;
 import org.apache.atlas.model.discovery.QuickSearchParameters;
 import org.apache.atlas.model.discovery.RelationshipSearchParameters;
 import org.apache.atlas.model.discovery.SearchParameters;
+import org.apache.atlas.model.discovery.SimilarEntitySearchParameters;
 import org.apache.atlas.model.profile.AtlasUserSavedSearch;
+import org.apache.atlas.model.typedef.AtlasStructDef.AtlasAttributeDef;
 import org.apache.atlas.repository.Constants;
+import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.atlas.type.AtlasEntityType;
 import org.apache.atlas.type.AtlasStructType;
 import org.apache.atlas.type.AtlasTypeRegistry;
@@ -35,9 +38,12 @@ import org.apache.atlas.utils.AtlasJson;
 import org.apache.commons.configuration2.Configuration;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+
+import javax.servlet.http.HttpServletRequest;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -62,6 +68,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.internal.verification.VerificationModeFactory.times;
@@ -866,6 +873,58 @@ public class DiscoveryRESTTest {
 
         assertNotNull(result);
         verify(mockDiscoveryService).getSuggestions("pref", "field");
+    }
+
+    @Test
+    public void testSemanticSimilarByUniqueAttribute_rejectsMissingUniqueAttrs() {
+        when(mockTypeRegistry.getEntityTypeByName("hive_table")).thenReturn(mockEntityType);
+        when(mockEntityType.getTypeName()).thenReturn("hive_table");
+
+        HttpServletRequest servletRequest = mock(HttpServletRequest.class);
+        when(servletRequest.getParameterMap()).thenReturn(Collections.emptyMap());
+
+        AtlasBaseException exception = expectThrows(AtlasBaseException.class,
+                () -> discoveryREST.semanticSimilarByUniqueAttribute("hive_table", null, true, true, 10, 0,
+                        null, servletRequest));
+
+        assertEquals(exception.getAtlasErrorCode(), AtlasErrorCode.ATTRIBUTE_UNIQUE_INVALID);
+    }
+
+    @Test
+    public void testSemanticSimilarByUniqueAttribute_delegatesWithSearchParameters() throws Exception {
+        String typeName = "hive_table";
+        AtlasAttributeDef uniqueDef = mock(AtlasAttributeDef.class);
+
+        when(mockTypeRegistry.getEntityTypeByName(typeName)).thenReturn(mockEntityType);
+        when(mockEntityType.getTypeName()).thenReturn(typeName);
+        when(mockEntityType.getAttributeDef("qualifiedName")).thenReturn(uniqueDef);
+        when(uniqueDef.getIsUnique()).thenReturn(true);
+
+        HttpServletRequest servletRequest = mock(HttpServletRequest.class);
+        when(servletRequest.getParameterMap()).thenReturn(
+                Collections.singletonMap("attr:qualifiedName", new String[] {"t@cl1"}));
+
+        AtlasSearchResult expected = getAtlasSearchResult();
+        when(mockDiscoveryService.similarEntities(eq("entity-guid"), any(SimilarEntitySearchParameters.class)))
+                .thenReturn(expected);
+
+        try (MockedStatic<AtlasGraphUtilsV2> graphUtils = mockStatic(AtlasGraphUtilsV2.class)) {
+            graphUtils.when(() -> AtlasGraphUtilsV2.getGuidByUniqueAttributes(eq(mockEntityType), anyMap()))
+                    .thenReturn("entity-guid");
+
+            Set<String> attributes = new HashSet<>(Collections.singletonList("owner"));
+            AtlasSearchResult actual = discoveryREST.semanticSimilarByUniqueAttribute(typeName, "hive_column", false,
+                    false, 5, 0.8, attributes, servletRequest);
+
+            assertEquals(actual, expected);
+            verify(mockDiscoveryService).similarEntities(eq("entity-guid"), argThat(params ->
+                    params.getTopK() == 5
+                            && params.getMinScore() == 0.8
+                            && "hive_column".equals(params.getTypeName())
+                            && !params.getExcludeDeletedEntities()
+                            && !params.getIncludeSubTypes()
+                            && attributes.equals(params.getAttributes())));
+        }
     }
 
     private AtlasSearchResult getAtlasSearchResult() {
