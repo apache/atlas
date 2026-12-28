@@ -36,6 +36,15 @@ This will result in vertex_index, edge_index and fulltext_index to be re-built c
 ###### Caveats
 Note that the full index repair is a time-consuming process. Depending on the size of data the process may take days to complete. During the restore process the Basic Search functionality will not be available. Be sure to allocate sufficient time for this activity.
 
+###### Semantic search embeddings
+With semantic search enabled (OpenSearch index backend), a restore rewrites each vertex_index document from the graph, which removes its semantic embedding: the restored entities no longer appear in semantic search. Once the restore is done, re-embed them with the repair tool of the semantic-indexer package, which by default only processes entities without an embedding:
+
+<SyntaxHighlighter wrapLines={true} language="powershell" style={theme.dark}>
+ATLAS_CONF=/path/to/atlas/conf bin/atlas_semantic_repair.sh
+</SyntaxHighlighter>
+
+After a selective restore, `bin/atlas_semantic_repair.sh --guid <guid>` re-embeds that entity only.
+
 ##### Selective Restore
 
 To perform selective restore for an Atlas entity, specify the GUID of that entity:

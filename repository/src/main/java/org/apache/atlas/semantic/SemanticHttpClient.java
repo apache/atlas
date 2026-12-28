@@ -113,6 +113,9 @@ final class SemanticHttpClient implements Closeable {
         if (StringUtils.isNotEmpty(response.body)) {
             message += ": " + response.body;
         }
+        if (response.statusCode == 429) {
+            return SemanticSearchException.storeOverloaded(message);
+        }
         return new SemanticSearchException(message, isTransientHttpStatus(response.statusCode));
     }
 

@@ -19,9 +19,13 @@ package org.apache.atlas.semantic;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.atlas.ApplicationProperties;
+import org.apache.atlas.AtlasConfiguration;
 import org.apache.atlas.utils.AtlasJson;
 import org.apache.http.HttpHost;
 import org.apache.http.client.config.RequestConfig;
+import org.testng.annotations.AfterClass;
+import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -33,6 +37,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.apache.atlas.semantic.OpenSearchSemanticStore.SEMANTIC_EMBEDDING_FIELD;
 import static org.testng.Assert.assertEquals;
@@ -45,6 +50,16 @@ import static org.testng.Assert.fail;
 public class OpenSearchSemanticStoreTest {
     private static final VectorSearchFilter    NO_FILTER = new VectorSearchFilter(Collections.emptySet(), Collections.emptySet(), false);
     private static final List<VectorSearchHit> HITS      = Collections.singletonList(new VectorSearchHit("g1", 0.9));
+
+    @BeforeClass
+    public void shortenRetrySleep() throws Exception {
+        ApplicationProperties.get().setProperty(AtlasConfiguration.SEMANTIC_RETRY_SLEEP_MS.getPropertyName(), 1);
+    }
+
+    @AfterClass
+    public void resetRetrySleep() throws Exception {
+        ApplicationProperties.get().clearProperty(AtlasConfiguration.SEMANTIC_RETRY_SLEEP_MS.getPropertyName());
+    }
 
     @Test
     public void searchByTextKeepsTheModelResolvedOnTheFirstSearch() throws Exception {
@@ -201,6 +216,59 @@ public class OpenSearchSemanticStoreTest {
     }
 
     @Test
+    public void updateEmbeddingRetriesTheEmbeddingWhileTheCircuitBreakerIsOpen() throws Exception {
+        try (FakeOpenSearch openSearch = new FakeOpenSearch("m")) {
+            openSearch.breakerOpenSimulations.set(1);
+
+            openSearch.store.updateEmbedding("g1", "orders");
+
+            assertEquals(openSearch.simulateCalls.get(), 2);
+            assertEquals(openSearch.updateCalls.get(), 1);
+        }
+    }
+
+    @Test
+    public void updateEmbeddingFailsAsOverloadedWhenTheCircuitBreakerStaysOpen() throws Exception {
+        try (FakeOpenSearch openSearch = new FakeOpenSearch("m")) {
+            openSearch.breakerOpenSimulations.set(Integer.MAX_VALUE);
+
+            SemanticSearchException e = expectThrows(SemanticSearchException.class, () -> openSearch.store.updateEmbedding("g1", "orders"));
+
+            assertTrue(e.isStoreOverloaded(), e.getMessage());
+
+            assertEquals(openSearch.updateCalls.get(), 0);
+        }
+    }
+
+    @Test
+    public void parseSimulatedEmbeddingReturnsTheVector() throws Exception {
+        String response = "{\"docs\":[{\"doc\":{\"_source\":{\"" + SEMANTIC_EMBEDDING_FIELD + "\":[0.1,0.2]}}}]}";
+
+        assertEquals(OpenSearchSemanticStore.parseSimulatedEmbedding(response).toString(), "[0.1, 0.2]");
+    }
+
+    @Test
+    public void parseSimulatedEmbeddingMarksResourceErrorsAsOverloaded() {
+        for (String type : new String[] {"circuit_breaking_exception", "es_rejected_execution_exception"}) {
+            SemanticSearchException e = expectThrows(SemanticSearchException.class,
+                    () -> OpenSearchSemanticStore.parseSimulatedEmbedding(simulateError(type, "Memory Circuit Breaker is open")));
+
+            assertTrue(e.isStoreOverloaded(), type);
+            assertTrue(e.isRetryable(), type);
+            assertTrue(e.getMessage().contains("Memory Circuit Breaker is open"), e.getMessage());
+        }
+    }
+
+    @Test
+    public void parseSimulatedEmbeddingFailsOtherErrorsWithoutRetry() {
+        SemanticSearchException e = expectThrows(SemanticSearchException.class,
+                () -> OpenSearchSemanticStore.parseSimulatedEmbedding(simulateError("illegal_argument_exception", "bad input")));
+
+        assertFalse(e.isStoreOverloaded());
+        assertFalse(e.isRetryable());
+    }
+
+    @Test
     public void parsePitId() throws Exception {
         assertEquals(OpenSearchSemanticStore.parsePitId("{\"pit_id\":\"p1\",\"creation_time\":1}"), "p1");
         try {
@@ -210,12 +278,19 @@ public class OpenSearchSemanticStoreTest {
         }
     }
 
+    private static String simulateError(String type, String reason) {
+        return "{\"docs\":[{\"error\":{\"type\":\"" + type + "\",\"reason\":\"" + reason + "\"}}]}";
+    }
+
     /**
      * Serves the requests of the search path. A search with a model other than the deployed one fails, like
      * OpenSearch does for an undeployed model.
      */
     private static final class FakeOpenSearch implements AutoCloseable {
-        final List<String>            searchedModelIds = new CopyOnWriteArrayList<>();
+        final List<String>            searchedModelIds       = new CopyOnWriteArrayList<>();
+        final AtomicInteger           breakerOpenSimulations = new AtomicInteger();
+        final AtomicInteger           simulateCalls          = new AtomicInteger();
+        final AtomicInteger           updateCalls            = new AtomicInteger();
         final OpenSearchSemanticStore store;
         volatile String               deployedModelId;
 
@@ -247,8 +322,17 @@ public class OpenSearchSemanticStoreTest {
 
             if (path.equals("/_cluster/health")) {
                 response = "{}";
+            } else if (path.equals("/_ingest/pipeline/" + OpenSearchSemanticStore.SEMANTIC_INGEST_PIPELINE_NAME + "/_simulate")) {
+                simulateCalls.incrementAndGet();
+                response = breakerOpenSimulations.getAndDecrement() > 0
+                        ? simulateError("circuit_breaking_exception", "Memory Circuit Breaker is open")
+                        : "{\"docs\":[{\"doc\":{\"_source\":{\"" + SEMANTIC_EMBEDDING_FIELD + "\":[0.1,0.2]}}}]}";
+            } else if (path.equals("/" + indexName + "/_update_by_query")) {
+                updateCalls.incrementAndGet();
+                response = "{\"updated\":1,\"version_conflicts\":0}";
             } else if (path.equals("/_plugins/_ml/models/_search")) {
-                response = "{\"hits\":{\"hits\":[{\"_id\":\"" + deployedModelId + "\",\"_source\":{}}]}}";
+                response = "{\"hits\":{\"hits\":[{\"_id\":\"" + deployedModelId + "\",\"_source\":{\"model_config\":{\"embedding_dimension\":"
+                        + AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getInt() + "}}}]}}";
             } else if (path.equals("/" + indexName + "/_settings/index.knn")) {
                 response = "{\"" + indexName + "\":{\"settings\":{\"index\":{\"knn\":\"true\"}}}}";
             } else if (path.equals("/" + indexName + "/_mapping")) {

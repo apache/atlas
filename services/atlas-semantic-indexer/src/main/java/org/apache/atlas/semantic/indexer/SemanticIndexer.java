@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * Standalone Kafka consumer that enriches entity metadata and writes semantic embeddings
@@ -66,6 +67,9 @@ public class SemanticIndexer {
     private static volatile boolean                                  running = true;
     private static volatile NotificationConsumer<EntityNotification> consumer;
 
+    private SemanticIndexer() {
+    }
+
     public static void main(String[] args) {
         int exitCode = 1;
         SemanticIndexerHealthServer healthServer = null;
@@ -73,7 +77,7 @@ public class SemanticIndexer {
         final CountDownLatch stopped = new CountDownLatch(1);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            LOG.info("Semantic Indexer shutdown requested; finishing the current batch (up to {} ms)", SHUTDOWN_TIMEOUT_MS);
+            LOG.info("Semantic Indexer shutdown requested; stopping after the current batch (up to {} ms)", SHUTDOWN_TIMEOUT_MS);
             running = false;
             NotificationConsumer<EntityNotification> current = consumer;
             if (current != null) {
@@ -145,7 +149,20 @@ public class SemanticIndexer {
                     continue;
                 }
 
-                if (processRetryingWhileBackendsDown(messages, embedder, semanticStore)) {
+                boolean commit;
+                try {
+                    commit = processRetryingWhileBackendsDown(messages, embedder, semanticStore);
+                } catch (RuntimeException e) {
+                    if (running) {
+                        throw e;
+                    }
+                    // JanusGraph's own shutdown hook runs concurrently with ours and may close the graph mid-batch
+                    LOG.info("Semantic Indexer stopped during a batch; its {} Kafka message(s) are not committed and will be redelivered", messages.size());
+                    LOG.debug("Batch interrupted by shutdown", e);
+                    break;
+                }
+
+                if (commit) {
                     commitOffsets(consumer, messages);
                 }
             }
@@ -225,9 +242,8 @@ public class SemanticIndexer {
     }
 
     /**
-     * Processes the poll, and again every BACKEND_RETRY_WAIT_MS while it has failures and a backend is not ready.
-     * Returns whether to commit: failures specific to the entities (e.g. HTTP 400) are committed, and
-     * atlas_semantic_repair.sh backfills them; false on shutdown. Throws after BACKEND_WAIT_MAX_ATTEMPTS waits.
+     * Processes the poll, and again every BACKEND_RETRY_WAIT_MS while it isn't committable (see isCommittable).
+     * Returns whether to commit: false on shutdown. Throws after BACKEND_WAIT_MAX_ATTEMPTS waits.
      */
     private static boolean processRetryingWhileBackendsDown(List<AtlasKafkaMessage<EntityNotification>> messages,
                                                             SemanticEntityEmbedder embedder,
@@ -235,14 +251,18 @@ public class SemanticIndexer {
         boolean ready = true;
 
         for (int attempt = 1; ; attempt++) {
-            if (ready && (!processMessages(messages, embedder).hasFailures() || backendsReady(semanticStore))) {
+            if (ready && isCommittable(processMessages(messages, embedder), () -> backendsReady(semanticStore))) {
                 return true;
             }
+            if (!running) {
+                LOG.info("Semantic Indexer stopped during a batch; its {} Kafka message(s) are not committed and will be redelivered", messages.size());
+                return false;
+            }
             if (attempt > BACKEND_WAIT_MAX_ATTEMPTS) {
-                throw new IllegalStateException("OpenSearch, the embedding model or the graph is still unavailable after "
+                throw new IllegalStateException("OpenSearch, the embedding model or the graph is still unavailable or overloaded after "
                         + BACKEND_WAIT_MAX_ATTEMPTS + " attempts; exiting without committing the poll");
             }
-            LOG.warn("OpenSearch, the embedding model or the graph is unavailable (attempt {}/{}): retrying {} Kafka message(s) (first offset={}) in {} ms",
+            LOG.warn("OpenSearch, the embedding model or the graph is unavailable or overloaded (attempt {}/{}): retrying {} Kafka message(s) (first offset={}) in {} ms",
                     attempt, BACKEND_WAIT_MAX_ATTEMPTS, messages.size(), messages.get(0).getOffset(), BACKEND_RETRY_WAIT_MS);
             Thread.sleep(BACKEND_RETRY_WAIT_MS);
             if (!running) {
@@ -250,6 +270,15 @@ public class SemanticIndexer {
             }
             ready = backendsReady(semanticStore);
         }
+    }
+
+    /**
+     * A poll is committed when it has no failures, or only failures specific to the entities (e.g. HTTP 400), which
+     * atlas_semantic_repair.sh backfills: the vector store didn't refuse work for lack of resources (e.g. an open ML
+     * circuit breaker, while the model is still deployed) and the backends answer.
+     */
+    static boolean isCommittable(IndexStats stats, BooleanSupplier backendsReady) {
+        return !stats.hasFailures() || (!stats.isStoreOverloaded() && backendsReady.getAsBoolean());
     }
 
     /**

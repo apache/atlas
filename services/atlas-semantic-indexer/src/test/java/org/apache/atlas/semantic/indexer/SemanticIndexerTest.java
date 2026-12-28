@@ -47,6 +47,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 public class SemanticIndexerTest {
     private static final String         TOPIC       = "ATLAS_ENTITIES";
@@ -88,6 +90,24 @@ public class SemanticIndexerTest {
 
         verify(consumer).commit(PARTITION_0, 2L);
         verify(consumer).commit(PARTITION_1, 2L);
+    }
+
+    @Test
+    public void isCommittableWithoutFailuresDoesNotCheckTheBackends() {
+        assertTrue(SemanticIndexer.isCommittable(new IndexStats(2, 1, 0), () -> {
+            throw new AssertionError("backends checked");
+        }));
+    }
+
+    @Test
+    public void isCommittableCommitsEntityFailuresOnlyWhenTheBackendsAnswer() {
+        assertTrue(SemanticIndexer.isCommittable(new IndexStats(1, 0, 1), () -> true));
+        assertFalse(SemanticIndexer.isCommittable(new IndexStats(1, 0, 1), () -> false));
+    }
+
+    @Test
+    public void isCommittableNeverCommitsWhenTheStoreIsOverloaded() {
+        assertFalse(SemanticIndexer.isCommittable(new IndexStats(1, 0, 1, true), () -> true));
     }
 
     @Test

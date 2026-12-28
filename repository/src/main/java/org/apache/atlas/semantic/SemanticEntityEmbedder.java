@@ -65,14 +65,20 @@ public class SemanticEntityEmbedder {
     }
 
     public static final class IndexStats {
-        private final int indexed;
-        private final int skipped;
-        private final int failed;
+        private final int     indexed;
+        private final int     skipped;
+        private final int     failed;
+        private final boolean storeOverloaded;
 
         public IndexStats(int indexed, int skipped, int failed) {
-            this.indexed = indexed;
-            this.skipped = skipped;
-            this.failed  = failed;
+            this(indexed, skipped, failed, false);
+        }
+
+        public IndexStats(int indexed, int skipped, int failed, boolean storeOverloaded) {
+            this.indexed         = indexed;
+            this.skipped         = skipped;
+            this.failed          = failed;
+            this.storeOverloaded = storeOverloaded;
         }
 
         public int getIndexed() {
@@ -91,39 +97,56 @@ public class SemanticEntityEmbedder {
             return failed > 0;
         }
 
+        /**
+         * Whether the vector store refused work for lack of resources; the guids after the refused one were not processed.
+         */
+        public boolean isStoreOverloaded() {
+            return storeOverloaded;
+        }
+
         public IndexStats add(IndexStats other) {
-            return new IndexStats(indexed + other.indexed, skipped + other.skipped, failed + other.failed);
+            return new IndexStats(indexed + other.indexed, skipped + other.skipped, failed + other.failed, storeOverloaded || other.storeOverloaded);
         }
     }
 
+    /**
+     * Stops at the first guid the vector store refuses for lack of resources: the next ones would fail the same way.
+     */
     public IndexStats embed(Collection<String> guids) {
-        int indexed = 0;
-        int skipped = 0;
-        int failed  = 0;
+        int     indexed    = 0;
+        int     skipped    = 0;
+        int     failed     = 0;
+        boolean overloaded = false;
 
         for (String guid : guids) {
-            switch (indexGuid(guid)) {
-                case INDEXED:
-                    indexed++;
+            IndexOutcome outcome = indexGuid(guid);
+
+            if (outcome == IndexOutcome.INDEXED) {
+                indexed++;
+            } else if (outcome == IndexOutcome.SKIPPED) {
+                skipped++;
+            } else {
+                failed++;
+
+                if (outcome == IndexOutcome.OVERLOADED) {
+                    overloaded = true;
                     break;
-                case SKIPPED:
-                    skipped++;
-                    break;
-                default:
-                    failed++;
-                    break;
+                }
             }
         }
 
-        if (indexed > 0 || failed > 0) {
+        if (overloaded) {
+            LOG.warn("Vector store is overloaded: stopped after {} of {} guid(s) (indexed={}, skipped={}, failed={})",
+                    indexed + skipped + failed, guids.size(), indexed, skipped, failed);
+        } else if (indexed > 0 || failed > 0) {
             LOG.info("Indexed {} of {} guid(s) (skipped={}, failed={})", indexed, guids.size(), skipped, failed);
         }
 
-        return new IndexStats(indexed, skipped, failed);
+        return new IndexStats(indexed, skipped, failed, overloaded);
     }
 
     private enum IndexOutcome {
-        INDEXED, SKIPPED, FAILED
+        INDEXED, SKIPPED, FAILED, OVERLOADED
     }
 
     private IndexOutcome indexGuid(String guid) {
@@ -143,7 +166,14 @@ public class SemanticEntityEmbedder {
             semanticStore.updateEmbedding(guid, text);
             LOG.debug("Updated semantic embedding for guid={}", guid);
             return IndexOutcome.INDEXED;
-        } catch (SemanticSearchException | RuntimeException e) {
+        } catch (SemanticSearchException e) {
+            if (e.isStoreOverloaded()) {
+                LOG.warn("Semantic indexing of guid={} refused by the vector store: {}", guid, e.getMessage());
+                return IndexOutcome.OVERLOADED;
+            }
+            LOG.error("Semantic indexing failed for guid={}", guid, e);
+            return IndexOutcome.FAILED;
+        } catch (RuntimeException e) {
             LOG.error("Semantic indexing failed for guid={}", guid, e);
             return IndexOutcome.FAILED;
         }

@@ -36,22 +36,36 @@ public class SemanticSearchException extends Exception {
     }
 
     public SemanticSearchException(String message, Throwable cause, boolean retryable) {
-        super(message, cause);
-        this.retryable = retryable;
-        this.errorCode = null;
+        this(message, cause, retryable, null);
     }
 
     /**
      * A failure reported to REST clients with this error code; the message is only logged on the server.
      */
     public SemanticSearchException(AtlasErrorCode errorCode, String message) {
-        super(message);
-        this.retryable = false;
+        this(message, null, false, errorCode);
+    }
+
+    private SemanticSearchException(String message, Throwable cause, boolean retryable, AtlasErrorCode errorCode) {
+        super(message, cause);
+        this.retryable = retryable;
         this.errorCode = errorCode;
+    }
+
+    /**
+     * The vector store refuses work for lack of resources (HTTP 429, an open ML circuit breaker, a full thread pool):
+     * retryable, and not specific to the entity, so the indexer doesn't commit it.
+     */
+    public static SemanticSearchException storeOverloaded(String message) {
+        return new SemanticSearchException(message, null, true, AtlasErrorCode.SEMANTIC_SEARCH_OVERLOADED);
     }
 
     public boolean isRetryable() {
         return retryable;
+    }
+
+    public boolean isStoreOverloaded() {
+        return errorCode == AtlasErrorCode.SEMANTIC_SEARCH_OVERLOADED;
     }
 
     /**

@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.PreDestroy;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -161,7 +162,7 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
         }
 
         // OpenSearch 3.x no longer accepts pipeline/conflicts on _update; embed via pipeline simulate, then patch vector.
-        // Embed once: only the update is retried, so a retry never repeats the ML inference.
+        // Embedding and update are retried separately, so a retried update never repeats the ML inference.
         String body = AtlasJson.toJson(buildUpdateEmbeddingByQueryBody(guid, computeEmbedding(semanticText)));
 
         // Right after a create, _update_by_query (a search) doesn't see the vertex doc until the next index refresh
@@ -246,7 +247,6 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
         return 0;
     }
 
-    @SuppressWarnings("unchecked")
     private List<?> computeEmbedding(String semanticText) throws SemanticSearchException {
         Map<String, Object> source = new HashMap<>();
         source.put(SEMANTIC_TEXT_FIELD, semanticText);
@@ -261,7 +261,13 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
         HttpPost post = new HttpPost(url);
         post.setEntity(new StringEntity(AtlasJson.toJson(body), ContentType.APPLICATION_JSON));
 
-        String response = executeRequestForBody(post);
+        // parsed inside the retry: an open ML circuit breaker is reported in the document, with HTTP 200
+        return SemanticRetry.run("OpenSearch embedding", UPDATE_EMBEDDING_MAX_ATTEMPTS,
+                () -> parseSimulatedEmbedding(httpClient().sendForBody(post)));
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<?> parseSimulatedEmbedding(String response) throws SemanticSearchException {
         Map<String, Object> root = AtlasJson.fromJson(response, Map.class);
         if (root == null || !(root.get("docs") instanceof List) || ((List<?>) root.get("docs")).isEmpty()) {
             throw new SemanticSearchException("Pipeline simulate returned no documents for semantic embedding");
@@ -275,8 +281,15 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
         // a failed processor is reported in the document, with HTTP 200
         Object error = ((Map<String, Object>) firstDoc).get("error");
         if (error != null) {
-            Object reason = error instanceof Map ? ((Map<?, ?>) error).get("reason") : error;
-            throw new SemanticSearchException("Embedding failed in pipeline " + SEMANTIC_INGEST_PIPELINE_NAME + ": " + reason);
+            Object reason  = error instanceof Map ? ((Map<?, ?>) error).get("reason") : error;
+            Object type    = error instanceof Map ? ((Map<?, ?>) error).get("type") : null;
+            String message = "Embedding failed in pipeline " + SEMANTIC_INGEST_PIPELINE_NAME + ": " + reason;
+
+            // the errors OpenSearch reports as HTTP 429 when they fail a whole request
+            if ("circuit_breaking_exception".equals(type) || "es_rejected_execution_exception".equals(type)) {
+                throw SemanticSearchException.storeOverloaded(message);
+            }
+            throw new SemanticSearchException(message);
         }
 
         Object docObj = ((Map<String, Object>) firstDoc).get("doc");

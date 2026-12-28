@@ -82,6 +82,14 @@ public class SemanticHttpClientTest {
     }
 
     @Test
+    public void httpFailureMarksOnlyStatus429AsOverloaded() {
+        assertTrue(SemanticHttpClient.httpFailure(new SemanticHttpClient.Response(429, "")).isStoreOverloaded());
+        for (int otherStatus : new int[] {400, 500, 502, 503, 504}) {
+            assertFalse(SemanticHttpClient.httpFailure(new SemanticHttpClient.Response(otherStatus, "")).isStoreOverloaded(), "status " + otherStatus);
+        }
+    }
+
+    @Test
     public void httpFailureIncludesTheResponseBody() {
         SemanticSearchException e = SemanticHttpClient.httpFailure(new SemanticHttpClient.Response(400, "bad query"));
 

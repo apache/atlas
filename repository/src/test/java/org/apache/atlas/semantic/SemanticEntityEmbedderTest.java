@@ -103,6 +103,30 @@ public class SemanticEntityEmbedderTest {
 
         assertStats(stats, 1, 0, 2);
         assertTrue(stats.hasFailures());
+        assertFalse(stats.isStoreOverloaded());
+    }
+
+    @Test
+    public void embedStopsAtTheFirstGuidTheStoreRefusesForLackOfResources() throws Exception {
+        entity("ok", "DataSet", AtlasEntity.Status.ACTIVE, "orders");
+        entity("refused", "DataSet", AtlasEntity.Status.ACTIVE, "customers");
+        entity("next", "DataSet", AtlasEntity.Status.ACTIVE, "payments");
+        doThrow(SemanticSearchException.storeOverloaded("Memory Circuit Breaker is open")).when(semanticStore).updateEmbedding("refused", "customers");
+
+        IndexStats stats = embedder.embed(Arrays.asList("ok", "refused", "next"));
+
+        assertStats(stats, 1, 0, 1);
+        assertTrue(stats.isStoreOverloaded());
+        verify(semanticStore, never()).updateEmbedding("next", "payments");
+    }
+
+    @Test
+    public void indexStatsAddKeepsTheOverloadedFlag() {
+        IndexStats sum = new IndexStats(1, 0, 0).add(new IndexStats(0, 0, 1, true));
+
+        assertStats(sum, 1, 0, 1);
+        assertTrue(sum.isStoreOverloaded());
+        assertFalse(new IndexStats(1, 0, 0).add(new IndexStats(0, 1, 1)).isStoreOverloaded());
     }
 
     private void entity(String guid, String typeName, AtlasEntity.Status state, String text) {

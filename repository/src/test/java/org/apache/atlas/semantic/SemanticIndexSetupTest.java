@@ -76,10 +76,19 @@ public class SemanticIndexSetupTest {
     public void selectModelIdUsesTheOldestOfTheDeployedModels() throws Exception {
         String response = "{\"hits\":{\"hits\":["
                 + "{\"_id\":\"old\",\"_source\":{\"model_config\":{\"embedding_dimension\":384}}},"
-                + "{\"_id\":\"new\",\"_source\":{\"model_config\":{\"embedding_dimension\":384}}},"
-                + "{\"_id\":\"remote\",\"_source\":{}}]}}";
+                + "{\"_id\":\"new\",\"_source\":{\"model_config\":{\"embedding_dimension\":384}}}]}}";
 
         assertEquals(SemanticIndexSetup.selectModelId(response, "m", 384), "old");
+    }
+
+    @Test
+    public void selectModelIdFailsWhenAModelDoesNotReportItsDimension() {
+        String response = "{\"hits\":{\"hits\":["
+                + "{\"_id\":\"a\",\"_source\":{\"model_config\":{\"embedding_dimension\":384}}},"
+                + "{\"_id\":\"b\",\"_source\":{}}]}}";
+
+        SemanticSearchException e = expectThrows(SemanticSearchException.class, () -> SemanticIndexSetup.selectModelId(response, "m", 384));
+        assertTrue(e.getMessage().contains("b (no model_config.embedding_dimension)"), e.getMessage());
     }
 
     @Test

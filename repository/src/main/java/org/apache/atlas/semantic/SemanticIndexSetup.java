@@ -225,12 +225,10 @@ public final class SemanticIndexSetup {
             Object              modelDim    = modelConfig instanceof Map ? ((Map<String, Object>) modelConfig).get("embedding_dimension") : null;
             String              id          = String.valueOf(hit.get("_id"));
 
-            if (modelDim instanceof Number && ((Number) modelDim).intValue() != dimension) {
+            if (!(modelDim instanceof Number)) {
+                mismatches.add(id + " (no model_config.embedding_dimension)");
+            } else if (((Number) modelDim).intValue() != dimension) {
                 mismatches.add(id + " (" + modelDim + ")");
-            } else if (modelDim == null) {
-                // e.g. remote (connector) models
-                LOG.warn("Embedding model {} doesn't report model_config.embedding_dimension; {}={} is not checked against it",
-                        id, AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getPropertyName(), dimension);
             }
 
             if (modelId == null) {
@@ -239,7 +237,7 @@ public final class SemanticIndexSetup {
         }
 
         if (!mismatches.isEmpty()) {
-            throw new SemanticSearchException("Deployed embedding models named '" + modelName + "' produce vectors of another dimension than "
+            throw new SemanticSearchException("Deployed embedding models named '" + modelName + "' don't produce vectors of "
                     + AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getPropertyName() + "=" + dimension + ": " + String.join(", ", mismatches));
         }
 

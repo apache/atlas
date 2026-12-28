@@ -216,7 +216,7 @@ public enum AtlasErrorCode {
     NO_TYPE_NAME_ON_VERTEX(404, "ATLAS-404-00-015", "No typename found for given entity with guid: {0}"),
     NO_LINEAGE_CONSTRAINTS_FOR_GUID(404, "ATLAS-404-00-016", "No lineage constraints found for requested entity with guid : {0}"),
     IMPORT_NOT_FOUND(404, "ATLAS-404-00-017", "Import id {0} is not found"),
-    
+
     METHOD_NOT_ALLOWED(405, "ATLAS-405-00-001", "Error 405 - The request method {0} is inappropriate for the URL: {1}"),
 
     DELETE_TAG_PROPAGATION_NOT_ALLOWED(406, "ATLAS-406-00-001", "Classification delete is not allowed; Add/Update classification propagation is in progress for classification: {0} and entity: {1}. Please try again"),
@@ -266,7 +266,8 @@ public enum AtlasErrorCode {
     ABORT_IMPORT_FAILED(500, "ATLAS-500-00-022", "Failed to abort import with id {0}"),
     IMPORT_QUEUEING_FAILED(500, "ATLAS-500-00-023", "Failed to add import with id {0} to request queue, please try again later"),
 
-    SEMANTIC_SEARCH_NOT_READY(503, "ATLAS-503-00-001", "Semantic search is not available (see Atlas server log)");
+    SEMANTIC_SEARCH_NOT_READY(503, "ATLAS-503-00-001", "Semantic search is not available (see Atlas server log)"),
+    SEMANTIC_SEARCH_OVERLOADED(503, "ATLAS-503-00-002", "Semantic search is temporarily overloaded, please try again later");
 
     private static final Logger LOG = LoggerFactory.getLogger(AtlasErrorCode.class);
     private final        String errorCode;

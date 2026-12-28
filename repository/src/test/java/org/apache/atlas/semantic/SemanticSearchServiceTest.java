@@ -213,6 +213,17 @@ public class SemanticSearchServiceTest {
     }
 
     @Test
+    public void semanticSearchMapsStoreOverloadTo503() throws Exception {
+        when(semanticStore.searchByText(anyString(), anyInt(), any()))
+                .thenThrow(SemanticSearchException.storeOverloaded("OpenSearch returned HTTP 429: circuit_breaking_exception"));
+
+        AtlasBaseException e = expectThrows(AtlasBaseException.class, () -> service.semanticSearch(query("cars")));
+        assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.SEMANTIC_SEARCH_OVERLOADED);
+        assertFalse(e.getMessage().contains("circuit_breaking_exception"));
+        assertNull(e.getCause());
+    }
+
+    @Test
     public void semanticSearchHidesBackendErrorDetails() throws Exception {
         when(semanticStore.searchByText(anyString(), anyInt(), any()))
                 .thenThrow(new SemanticSearchException("HTTP request failed with status 500: index janusgraph_vertex_index ...", false));
