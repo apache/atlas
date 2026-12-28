@@ -424,11 +424,11 @@ public class EntityLineageService implements AtlasLineageService {
             }
 
             if (direction == INPUT || direction == BOTH) {
-                traverseEdgesOnDemand(datasetVertex, true, depth, new HashSet<>(), lineageConstraintsMap, ret);
+                traverseEdgesOnDemand(datasetVertex, true, depth, new HashMap<>(), lineageConstraintsMap, ret);
             }
 
             if (direction == OUTPUT || direction == BOTH) {
-                traverseEdgesOnDemand(datasetVertex, false, depth, new HashSet<>(), lineageConstraintsMap, ret);
+                traverseEdgesOnDemand(datasetVertex, false, depth, new HashMap<>(), lineageConstraintsMap, ret);
             }
         } else {
             AtlasVertex processVertex = AtlasGraphUtilsV2.findByGuid(this.graph, guid);
@@ -450,14 +450,12 @@ public class EntityLineageService implements AtlasLineageService {
         return ret;
     }
 
-    private void traverseEdges(AtlasVertex datasetVertex, boolean isInput, int depth, AtlasLineageInfo ret) throws AtlasBaseException {
-        traverseEdges(datasetVertex, isInput, depth, new HashSet<>(), ret);
+    void traverseEdges(AtlasVertex datasetVertex, boolean isInput, int depth, AtlasLineageInfo ret) throws AtlasBaseException {
+        traverseEdges(datasetVertex, isInput, depth, new HashMap<>(), ret);
     }
 
-    private void traverseEdges(AtlasVertex datasetVertex, boolean isInput, int depth, Set<String> visitedVertices, AtlasLineageInfo ret) throws AtlasBaseException {
-        if (depth != 0) {
-            // keep track of visited vertices to avoid circular loop
-            visitedVertices.add(getId(datasetVertex));
+    private void traverseEdges(AtlasVertex datasetVertex, boolean isInput, int depth, Map<String, Integer> visitedVertices, AtlasLineageInfo ret) throws AtlasBaseException {
+        if (depth != 0 && markVisited(datasetVertex, depth, visitedVertices)) {
 
             Iterable<AtlasEdge> incomingEdges = datasetVertex.getEdges(IN, isInput ? PROCESS_OUTPUTS_EDGE : PROCESS_INPUTS_EDGE);
 
@@ -472,9 +470,7 @@ public class EntityLineageService implements AtlasLineageService {
                         addEdgeToResult(incomingEdge, ret);
                         addEdgeToResult(outgoingEdge, ret);
 
-                        if (!visitedVertices.contains(getId(entityVertex))) {
-                            traverseEdges(entityVertex, isInput, depth - 1, visitedVertices, ret);
-                        }
+                        traverseEdges(entityVertex, isInput, depth - 1, visitedVertices, ret);
                     }
                 }
             }
@@ -499,14 +495,12 @@ public class EntityLineageService implements AtlasLineageService {
                 ret.getRelationsOnDemand().put(inGuid, new LineageInfoOnDemand(inGuidLineageConstrains));
             }
 
-            traverseEdgesOnDemand(datasetVertex, isInput, depth - 1, new HashSet<>(), lineageConstraintsMap, ret);
+            traverseEdgesOnDemand(datasetVertex, isInput, depth - 1, new HashMap<>(), lineageConstraintsMap, ret);
         }
     }
 
-    private void traverseEdgesOnDemand(AtlasVertex datasetVertex, boolean isInput, int depth, Set<String> visitedVertices, Map<String, LineageOnDemandConstraints> lineageConstraintsMap, AtlasLineageInfo ret) throws AtlasBaseException {
-        if (depth != 0) {
-            // keep track of visited vertices to avoid circular loop
-            visitedVertices.add(getId(datasetVertex));
+    void traverseEdgesOnDemand(AtlasVertex datasetVertex, boolean isInput, int depth, Map<String, Integer> visitedVertices, Map<String, LineageOnDemandConstraints> lineageConstraintsMap, AtlasLineageInfo ret) throws AtlasBaseException {
+        if (depth != 0 && markVisited(datasetVertex, depth, visitedVertices)) {
 
             Iterable<AtlasEdge> incomingEdges = datasetVertex.getEdges(IN, isInput ? PROCESS_OUTPUTS_EDGE : PROCESS_INPUTS_EDGE);
 
@@ -529,12 +523,30 @@ public class EntityLineageService implements AtlasLineageService {
 
                     AtlasVertex entityVertex = outgoingEdge.getInVertex();
 
-                    if (entityVertex != null && !visitedVertices.contains(getId(entityVertex))) {
+                    if (entityVertex != null) {
                         traverseEdgesOnDemand(entityVertex, isInput, depth - 1, visitedVertices, lineageConstraintsMap, ret);
                     }
                 }
             }
         }
+    }
+
+    // A vertex first reached by a long path may be reached again by a shorter
+    // path with more depth left. Only skip it when it was already traversed
+    // with at least as much depth remaining, otherwise lineage within the
+    // requested depth is silently missed depending on edge order. A negative
+    // depth means unlimited, so it counts as the most depth remaining.
+    private boolean markVisited(AtlasVertex datasetVertex, int depth, Map<String, Integer> visitedVertices) {
+        int     remainingDepth = depth < 0 ? Integer.MAX_VALUE : depth;
+        Integer visitedDepth   = visitedVertices.get(getId(datasetVertex));
+
+        if (visitedDepth != null && visitedDepth >= remainingDepth) {
+            return false;
+        }
+
+        visitedVertices.put(getId(datasetVertex), remainingDepth);
+
+        return true;
     }
 
     private boolean incrementAndCheckIfRelationsLimitReached(AtlasEdge atlasEdge, boolean isInput, Map<String, LineageOnDemandConstraints> lineageConstraintsMap, AtlasLineageInfo ret) {
