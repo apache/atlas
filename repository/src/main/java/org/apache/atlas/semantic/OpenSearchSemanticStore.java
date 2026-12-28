@@ -475,8 +475,8 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
     }
 
     /**
-     * Fails (retryable) when a shard failed: OpenSearch still answers 200 with the other shards' hits, and the scan
-     * would silently miss the failed shard's entities.
+     * Fails (retryable) when a shard failed or the search timed out: OpenSearch still answers 200 with the hits it
+     * collected, and the scan would silently miss the rest (an empty timed-out page would even end it).
      */
     @SuppressWarnings("unchecked")
     static EntityScanPage parseEntityScanPage(String responseJson) throws SemanticSearchException {
@@ -489,6 +489,10 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
 
         if (failed instanceof Number && ((Number) failed).intValue() > 0) {
             throw new SemanticSearchException("OpenSearch entity scan failed on " + failed + " shard(s): " + shards, true);
+        }
+
+        if (root != null && Boolean.TRUE.equals(root.get("timed_out"))) {
+            throw new SemanticSearchException("OpenSearch entity scan timed out (search.default_search_timeout)", true);
         }
 
         if (!(hits instanceof List) || ((List<?>) hits).isEmpty()) {
@@ -589,6 +593,7 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
         return Collections.singletonMap("match_phrase", Collections.singletonMap(Constants.GUID_PROPERTY_KEY, guid));
     }
 
+    // a timed-out or partly failed search still answers 200 with the hits it collected: return them, but say so
     @SuppressWarnings("unchecked")
     static List<VectorSearchHit> parseSearchHits(String responseJson) {
         Map<String, Object> response = AtlasJson.fromJson(responseJson, Map.class);
@@ -596,6 +601,12 @@ public class OpenSearchSemanticStore implements SemanticVectorStore {
 
         if (!(hitsObj instanceof Map)) {
             return Collections.emptyList();
+        }
+
+        Object shards = response.get("_shards");
+        Object failed = shards instanceof Map ? ((Map<String, Object>) shards).get("failed") : null;
+        if (Boolean.TRUE.equals(response.get("timed_out")) || (failed instanceof Number && ((Number) failed).intValue() > 0)) {
+            LOG.warn("OpenSearch semantic search returned partial results (timed_out={}, _shards={})", response.get("timed_out"), shards);
         }
 
         Object hitsArray = ((Map<String, Object>) hitsObj).get("hits");

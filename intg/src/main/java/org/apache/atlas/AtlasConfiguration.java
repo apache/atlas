@@ -136,6 +136,7 @@ public enum AtlasConfiguration {
     SEMANTIC_RETRY_SLEEP_MS("atlas.semantic.retry.sleep.ms", 500),
     SEMANTIC_SEARCH_DEFAULT_TOP_K("atlas.semantic.search.default.topK", 25),
     SEMANTIC_SEARCH_MIN_SCORE("atlas.semantic.search.min.score", 0.0),
+    SEMANTIC_TEXT_ATTRIBUTES("atlas.semantic.text.attributes", "name,displayName,description,userDescription,comment,qualifiedName"),
     SEMANTIC_INDEXER_KAFKA_GROUP_ID("atlas.semantic.indexer.kafka.group.id", "atlas_semantic_indexer"),
     SEMANTIC_INDEXER_KAFKA_POLL_TIMEOUT_MS("atlas.semantic.indexer.kafka.poll.timeout.ms", 5000),
     SEMANTIC_INDEXER_KAFKA_MAX_POLL_INTERVAL_MS("atlas.semantic.indexer.kafka.max.poll.interval.ms", 30 * 60 * 1000),
@@ -157,6 +158,10 @@ public enum AtlasConfiguration {
 
     public String getPropertyName() {
         return propertyName;
+    }
+
+    public Object getDefaultValue() {
+        return defaultValue;
     }
 
     public int getInt() {

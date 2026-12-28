@@ -17,9 +17,14 @@
  */
 package org.apache.atlas.semantic;
 
+import org.apache.atlas.ApplicationProperties;
+import org.apache.atlas.AtlasException;
+import org.apache.atlas.GraphTransactionInterceptor;
+import org.apache.atlas.RequestContext;
 import org.apache.atlas.glossary.GlossaryUtils;
 import org.apache.atlas.model.instance.AtlasEntity;
 import org.apache.atlas.repository.graph.GraphHelper;
+import org.apache.atlas.repository.graphdb.AtlasGraph;
 import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.commons.lang3.StringUtils;
@@ -33,8 +38,8 @@ import static org.apache.atlas.repository.Constants.TYPE_NAME_PROPERTY_KEY;
 
 /**
  * Embeds entities by guid: reads each entity from the graph, builds its text and stores the embedding. Shared by
- * the Semantic Indexer and the repair tool. Callers own the thread-bound graph transaction and roll it back after
- * each batch.
+ * the Semantic Indexer and the repair tool. Callers own the thread-bound graph transaction and end it after each
+ * batch with {@link #endGraphRead(AtlasGraph)}.
  */
 public class SemanticEntityEmbedder {
     private static final Logger LOG = LoggerFactory.getLogger(SemanticEntityEmbedder.class);
@@ -56,6 +61,29 @@ public class SemanticEntityEmbedder {
 
     public static Set<String> getNonEmbeddableEntityTypes() {
         return NON_EMBEDDABLE_ENTITY_TYPES;
+    }
+
+    /**
+     * Turns off JanusGraph's database cache, which Atlas enables by default, before the graph is opened. Atlas writes
+     * the graph from another process, which never invalidates this process's cache: an entity updated twice within
+     * db-cache-time (10 s by default) could be embedded from the first version for the second notification.
+     */
+    public static void disableGraphDbCache() throws AtlasException {
+        ApplicationProperties.get().setProperty(ApplicationProperties.DB_CACHE_CONF.getKey(), false);
+    }
+
+    /**
+     * Rolls back the thread-bound (read-only) graph transaction and clears Atlas's thread-local caches. In the Atlas
+     * server, GraphTransactionInterceptor clears them after each request; the standalone indexer and repair loops have
+     * no interceptor, so every vertex findByGuid() caches would stay referenced for the life of the process.
+     */
+    public static void endGraphRead(AtlasGraph graph) {
+        try {
+            graph.rollback();
+        } finally {
+            GraphTransactionInterceptor.clearCache();
+            RequestContext.clear();
+        }
     }
 
     public static boolean isEmbeddableEntityType(String typeName) {

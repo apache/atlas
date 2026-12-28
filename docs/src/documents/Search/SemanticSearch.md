@@ -40,6 +40,22 @@ atlas.semantic.embedding.dimension=384`}
 
 4. Restart Atlas, start the Semantic Indexer (`bin/atlas_semantic_indexer.sh`), then run `bin/atlas_semantic_repair.sh` once for existing entities.
 
+#### What is embedded
+
+Only the entity attributes listed in `atlas.semantic.text.attributes` are embedded, plus classifications, labels,
+custom attributes and assigned glossary terms. Attributes are matched by name on every type, built-in or custom, so
+`comment` covers both `hive_table.comment` and `hive_column.comment`; a type-qualified name (`hive_table.comment`) or
+an internal property (`__guid`) is rejected at startup. Other attributes, for example a custom type's
+`summary` or `notes`, are not embedded until their name is added to the list. Business metadata attributes are
+matched by name too: with `domain` in the list, the `domain` attribute of any business metadata is embedded. Small embedding models only read the
+beginning of the text, so list the most meaningful attributes first. After changing the list, run
+`bin/atlas_semantic_repair.sh --all` to re-embed existing entities.
+
+<SyntaxHighlighter wrapLines={true} language="properties" style={theme.dark}>
+{`# default
+atlas.semantic.text.attributes=name,displayName,description,userDescription,comment,qualifiedName`}
+</SyntaxHighlighter>
+
 #### Using it
 
 In the UI, choose the **Semantic** search scope, or open the **Similar (Semantic)** tab of an entity.

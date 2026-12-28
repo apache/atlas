@@ -95,6 +95,7 @@ public class SemanticIndexer {
             sslUtil.setSSLContext();
 
             SemanticIndexSetup.validateConfiguration(); // before opening the graph, which may create the vertex index
+            SemanticEntityEmbedder.disableGraphDbCache();
 
             Configuration config = ApplicationProperties.get();
             config.setProperty("atlas.kafka.entities.group.id", AtlasConfiguration.SEMANTIC_INDEXER_KAFKA_GROUP_ID.getString());
@@ -116,7 +117,7 @@ public class SemanticIndexer {
             SemanticEntityEmbedder embedder = new SemanticEntityEmbedder(new SemanticTextBuilder(), semanticStore);
 
             kafkaNotification = new KafkaNotification(config);
-            consumer = kafkaNotification.<EntityNotification>createConsumers(NotificationType.ENTITIES, 1, false).get(0);
+            consumer = singleConsumer(kafkaNotification.<EntityNotification>createConsumers(NotificationType.ENTITIES, 1, false));
 
             Set<String> subscription = consumer.subscription();
             if (subscription == null || subscription.isEmpty()) {
@@ -237,7 +238,7 @@ public class SemanticIndexer {
             return stats;
         } finally {
             // end the thread-bound read tx so the next message never reads vertices cached before its commit
-            AtlasGraphProvider.getGraphInstance().rollback();
+            SemanticEntityEmbedder.endGraphRead(AtlasGraphProvider.getGraphInstance());
         }
     }
 
@@ -314,11 +315,38 @@ public class SemanticIndexer {
     private static boolean backendsReady(SemanticVectorStore semanticStore) {
         try {
             AtlasGraphUtilsV2.findByGuid(GRAPH_PROBE_GUID);
-            AtlasGraphProvider.getGraphInstance().rollback();
+            SemanticEntityEmbedder.endGraphRead(AtlasGraphProvider.getGraphInstance());
             return semanticStore.isReady();
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * createConsumers() creates one consumer per topic in atlas.notification.entities.consumer.topic.names, whatever
+     * count is requested; the indexer polls and commits a single consumer, so the topics of the others would be
+     * silently skipped. Those are closed and startup fails instead.
+     */
+    static <T> NotificationConsumer<T> singleConsumer(List<NotificationConsumer<T>> consumers) {
+        if (consumers == null || consumers.isEmpty()) {
+            throw new IllegalStateException("Kafka consumer could not be created; check atlas.kafka.bootstrap.servers");
+        }
+
+        if (consumers.size() > 1) {
+            for (NotificationConsumer<T> consumer : consumers) {
+                try {
+                    consumer.close();
+                } catch (RuntimeException e) {
+                    LOG.warn("Failed to close Kafka consumer", e);
+                }
+            }
+
+            throw new IllegalStateException("The Semantic Indexer consumes a single entity notification topic, but "
+                    + AtlasConfiguration.NOTIFICATION_ENTITIES_CONSUMER_TOPIC_NAMES.getPropertyName() + " lists " + consumers.size()
+                    + ": set it to the topic Atlas publishes to (" + AtlasConfiguration.NOTIFICATION_ENTITIES_TOPIC_NAME.getPropertyName() + ")");
+        }
+
+        return consumers.get(0);
     }
 
     static void commitOffsets(NotificationConsumer<EntityNotification> consumer,

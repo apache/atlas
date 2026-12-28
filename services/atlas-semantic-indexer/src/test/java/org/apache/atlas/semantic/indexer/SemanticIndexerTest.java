@@ -34,6 +34,7 @@ import org.mockito.MockedStatic;
 import org.testng.annotations.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -48,7 +49,9 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 public class SemanticIndexerTest {
     private static final String         TOPIC       = "ATLAS_ENTITIES";
@@ -129,6 +132,21 @@ public class SemanticIndexerTest {
             verify(embedder).embed(new LinkedHashSet<>(Arrays.asList("g1", "g2")));
             verify(graph).rollback();
         }
+    }
+
+    @Test
+    public void singleConsumerRejectsOneConsumerPerExtraTopic() {
+        NotificationConsumer<EntityNotification> first  = consumer();
+        NotificationConsumer<EntityNotification> second = consumer();
+
+        assertSame(SemanticIndexer.singleConsumer(Collections.singletonList(first)), first);
+
+        IllegalStateException e = expectThrows(IllegalStateException.class, () -> SemanticIndexer.singleConsumer(Arrays.asList(first, second)));
+
+        assertTrue(e.getMessage().contains("atlas.notification.entities.consumer.topic.names"), e.getMessage());
+        verify(first).close();
+        verify(second).close();
+        expectThrows(IllegalStateException.class, () -> SemanticIndexer.singleConsumer(Collections.emptyList()));
     }
 
     @SuppressWarnings("unchecked")

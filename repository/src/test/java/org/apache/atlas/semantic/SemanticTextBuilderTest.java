@@ -17,6 +17,8 @@
  */
 package org.apache.atlas.semantic;
 
+import org.apache.atlas.ApplicationProperties;
+import org.apache.atlas.AtlasConfiguration;
 import org.apache.atlas.repository.graph.GraphHelper;
 import org.apache.atlas.repository.graphdb.AtlasEdge;
 import org.apache.atlas.repository.graphdb.AtlasEdgeDirection;
@@ -43,7 +45,6 @@ import static org.apache.atlas.repository.Constants.STATE_PROPERTY_KEY;
 import static org.apache.atlas.repository.Constants.TERM_ASSIGNMENT_LABEL;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -52,6 +53,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 public class SemanticTextBuilderTest {
     private MockedStatic<AtlasGraphUtilsV2> graphUtils;
@@ -92,13 +94,13 @@ public class SemanticTextBuilderTest {
     public void buildTextEmbedsOnlyKnownAttributesAndSkipsNonStringValues() {
         AtlasVertex vertex = mock(AtlasVertex.class);
         when(vertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList(
-                "__state", "Asset.owner", "Asset.displayName", "hive_table.tableType", "hive_table.createTime", "__comment", "hive_table.comment")));
+                "__state", "Asset.__s_owner", "Asset.__s_displayName", "hive_table.tableType", "hive_table.createTime", "__comment", "hive_table.comment")));
         graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(vertex)).thenReturn("hive_table");
         graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(vertex), any(), eq(String.class)))
                 .thenReturn(null);
-        when(vertex.getProperty("Asset.owner", Object.class)).thenReturn("etl_user");
+        when(vertex.getProperty("Asset.__s_owner", Object.class)).thenReturn("etl_user");
         when(vertex.getProperty("hive_table.tableType", Object.class)).thenReturn("MANAGED_TABLE");
-        when(vertex.getProperty("Asset.displayName", Object.class)).thenReturn(42L);
+        when(vertex.getProperty("Asset.__s_displayName", Object.class)).thenReturn(42L);
         when(vertex.getProperty("__comment", Object.class)).thenReturn("internal");
         when(vertex.getProperty("hive_table.comment", Object.class)).thenReturn("raw orders");
 
@@ -132,14 +134,12 @@ public class SemanticTextBuilderTest {
                 .thenReturn("Customer Data");
         graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.abbreviation", String.class))
                 .thenReturn("CD");
-        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.description", String.class))
-                .thenReturn(null);
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.shortDescription", String.class))
+                .thenReturn("Data about customers");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.longDescription", String.class))
+                .thenReturn("Names, addresses and contact details");
 
-        String text = builder.buildText(entityVertex);
-
-        assertTrue(text.contains("demo_table"));
-        assertTrue(text.contains("Customer Data"));
-        assertTrue(text.contains("CD"));
+        assertEquals(builder.buildText(entityVertex), "demo_table Customer Data CD Data about customers Names, addresses and contact details");
     }
 
     @Test
@@ -191,18 +191,52 @@ public class SemanticTextBuilderTest {
         AtlasVertex vertex = mock(AtlasVertex.class);
         when(vertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList(
                 "hive_table.comment", "Referenceable.__u_qualifiedName", "Referenceable.qualifiedName",
-                "Asset.userDescription", "Asset.description", "Asset.name")));
+                "Asset.__s_userDescription", "Asset.description", "Asset.__s_displayName", "Asset.__s_name")));
         graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(vertex)).thenReturn("hive_table");
         graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(vertex), any(), eq(String.class)))
                 .thenReturn(null);
-        when(vertex.getProperty("Asset.name", Object.class)).thenReturn("orders");
+        when(vertex.getProperty("Asset.__s_name", Object.class)).thenReturn("orders");
+        when(vertex.getProperty("Asset.__s_displayName", Object.class)).thenReturn("Orders");
         when(vertex.getProperty("Asset.description", Object.class)).thenReturn("all orders");
-        when(vertex.getProperty("Asset.userDescription", Object.class)).thenReturn("one row per order");
+        when(vertex.getProperty("Asset.__s_userDescription", Object.class)).thenReturn("one row per order");
         when(vertex.getProperty("Referenceable.qualifiedName", Object.class)).thenReturn("db.orders@cl1");
         when(vertex.getProperty("Referenceable.__u_qualifiedName", Object.class)).thenReturn("db.orders@cl1");
         when(vertex.getProperty("hive_table.comment", Object.class)).thenReturn("raw");
 
         assertEquals(builder.buildText(vertex), "hive_table orders all orders one row per order raw db.orders@cl1");
+    }
+
+    @Test
+    public void buildTextSkipsValuesAlreadyInTheText() {
+        AtlasVertex      entityVertex = mock(AtlasVertex.class);
+        AtlasVertex      termVertex   = mock(AtlasVertex.class);
+        AtlasEdge        edge         = mock(AtlasEdge.class);
+        AtlasVertexQuery query        = mock(AtlasVertexQuery.class);
+
+        when(entityVertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList(
+                "Asset.__s_name", "Asset.__s_displayName", "Asset.description")));
+        when(entityVertex.query()).thenReturn(query);
+        when(query.direction(AtlasEdgeDirection.IN)).thenReturn(query);
+        when(query.label(TERM_ASSIGNMENT_LABEL)).thenReturn(query);
+        when(query.has(STATE_PROPERTY_KEY, "ACTIVE")).thenReturn(query);
+        when(query.edges(anyInt())).thenReturn(Collections.singletonList(edge));
+        when(edge.getOutVertex()).thenReturn(termVertex);
+
+        graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(entityVertex)).thenReturn("Customer");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(entityVertex), any(), eq(String.class)))
+                .thenReturn(null);
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(entityVertex, LABELS_PROPERTY_KEY, String.class))
+                .thenReturn(" customer ");
+        when(entityVertex.getProperty("Asset.__s_name", Object.class)).thenReturn("customer_dim");
+        when(entityVertex.getProperty("Asset.__s_displayName", Object.class)).thenReturn("Customer_Dim");
+        when(entityVertex.getProperty("Asset.description", Object.class)).thenReturn("customer dimension table");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.name", String.class))
+                .thenReturn("Customer Dimension Table");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(termVertex, "AtlasGlossaryTerm.shortDescription", String.class))
+                .thenReturn("one row per customer");
+
+        assertEquals(builder.buildText(entityVertex), "Customer customer_dim customer dimension table one row per customer");
+        verify(query).edges(20);
     }
 
     @Test
@@ -242,14 +276,76 @@ public class SemanticTextBuilderTest {
         graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(entityVertex)).thenReturn("demo_table");
         graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(entityVertex), any(), eq(String.class)))
                 .thenReturn(null);
-        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(argThat(v -> v != entityVertex), any(), eq(String.class)))
-                .thenReturn(StringUtils.repeat('t', 200));
+        for (int i = 0; i < termVertices.size(); i++) {
+            AtlasVertex termVertex = termVertices.get(i);
+            String      termPrefix = "term" + i + " ";
+            graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(termVertex), any(), eq(String.class)))
+                    .thenAnswer(invocation -> StringUtils.rightPad(termPrefix + invocation.getArgument(1), 200, 't'));
+        }
 
         String text = builder.buildText(entityVertex);
 
         assertEquals(text.length(), 8000);
         AtlasVertex lastTerm = termVertices.get(termVertices.size() - 1);
         graphUtils.verify(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(lastTerm), any(), eq(String.class)), never());
+    }
+
+    @Test
+    public void buildTextEmbedsTheConfiguredAttributesInTheConfiguredOrder() {
+        AtlasVertex vertex = mock(AtlasVertex.class);
+        when(vertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList(
+                "Asset.__s_name", "Asset.description", "my_type.summary", "my_type.__s_notes")));
+        graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(vertex)).thenReturn("my_type");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(vertex), any(), eq(String.class)))
+                .thenReturn(null);
+        when(vertex.getProperty("Asset.__s_name", Object.class)).thenReturn("sensor-7");
+        when(vertex.getProperty("Asset.description", Object.class)).thenReturn("roof temperature");
+        when(vertex.getProperty("my_type.summary", Object.class)).thenReturn("hourly readings");
+        when(vertex.getProperty("my_type.__s_notes", Object.class)).thenReturn("calibrated 2026");
+
+        assertEquals(builder.buildText(vertex), "my_type sensor-7 roof temperature");
+        assertEquals(new SemanticTextBuilder(" summary ", "name", "", "notes", "summary").buildText(vertex),
+                "my_type hourly readings sensor-7 calibrated 2026");
+    }
+
+    @Test
+    public void blankConfiguredAttributesFallBackToTheDefaultList() {
+        AtlasVertex vertex = mock(AtlasVertex.class);
+        when(vertex.getPropertyKeys()).thenReturn((Collection) new LinkedHashSet<>(Arrays.asList("Asset.__s_name", "my_type.summary")));
+        graphUtils.when(() -> AtlasGraphUtilsV2.getTypeName(vertex)).thenReturn("my_type");
+        graphUtils.when(() -> AtlasGraphUtilsV2.getEncodedProperty(eq(vertex), any(), eq(String.class)))
+                .thenReturn(null);
+        when(vertex.getProperty("Asset.__s_name", Object.class)).thenReturn("sensor-7");
+        when(vertex.getProperty("my_type.summary", Object.class)).thenReturn("hourly readings");
+
+        assertEquals(new SemanticTextBuilder("", " ").buildText(vertex), "my_type sensor-7");
+    }
+
+    @Test
+    public void rejectsTypeQualifiedAndInternalAttributeNames() {
+        IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+                () -> SemanticTextBuilder.parseTextAttributes("name", "hive_table.comment", "__guid", "summary"));
+
+        assertTrue(e.getMessage().contains(AtlasConfiguration.SEMANTIC_TEXT_ATTRIBUTES.getPropertyName()), e.getMessage());
+        assertTrue(e.getMessage().contains("[hive_table.comment, __guid]"), e.getMessage());
+        assertEquals(SemanticTextBuilder.parseTextAttributes(" summary ", "name", "", "summary"), Arrays.asList("summary", "name"));
+    }
+
+    @Test
+    public void invalidAttributeNamesOnlyFailWhenSemanticSearchIsEnabled() throws Exception {
+        String enabledConf    = AtlasConfiguration.SEMANTIC_ENABLED.getPropertyName();
+        String attributesConf = AtlasConfiguration.SEMANTIC_TEXT_ATTRIBUTES.getPropertyName();
+
+        ApplicationProperties.get().setProperty(attributesConf, "name,hive_table.comment");
+        try {
+            new SemanticTextBuilder(); // disabled (default): Atlas starts, the list is never used
+
+            ApplicationProperties.get().setProperty(enabledConf, true);
+            expectThrows(IllegalArgumentException.class, SemanticTextBuilder::new);
+        } finally {
+            ApplicationProperties.get().clearProperty(enabledConf);
+            ApplicationProperties.get().clearProperty(attributesConf);
+        }
     }
 
     @Test

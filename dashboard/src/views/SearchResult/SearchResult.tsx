@@ -149,6 +149,25 @@ const SearchResult = ({ classificationParams, glossaryTypeParams, hideFilters }:
     async ({ pagination }: { pagination?: any }) => {
       setLoader(true);
       const { pageSize, pageIndex } = pagination || {};
+      const limit =
+        searchParams.get("pageLimit") != null
+          ? Number(searchParams.get("pageLimit"))
+          : pageSize;
+      const offset =
+        searchParams.get("pageOffset") != null
+          ? Number(searchParams.get("pageOffset"))
+          : pageIndex * pageSize;
+      const selectedAttributes = (() => {
+        const attrParam = searchParams.get("attributes");
+        if (!attrParam) return [];
+        const attrs = findUniqueValues(
+          attrParam.split(",").map((a: string) => a?.trim()).filter(Boolean),
+          defaultColumnsName
+        );
+        // Filter out classic UI column names that are not valid entity attributes
+        const invalidEntityAttrs = ["tag", "selected"];
+        return attrs.filter((a: string) => !invalidEntityAttrs.includes(a));
+      })();
 
       if (searchParams.get("searchType") === "semantic") {
         const query = searchParams.get("query");
@@ -174,6 +193,9 @@ const SearchResult = ({ classificationParams, glossaryTypeParams, hideFilters }:
           if (!isEmpty(entityFilterParams)) {
             body.entityFilters = searchParamsAPiQuery(entityFilterParams);
           }
+          if (selectedAttributes.length) {
+            body.attributes = selectedAttributes;
+          }
 
           const searchResp = await getSemanticSearchResult({ data: body });
           const { data = {} } = searchResp || {};
@@ -192,10 +214,13 @@ const SearchResult = ({ classificationParams, glossaryTypeParams, hideFilters }:
             setTotalCount(0);
             setPageCount(0);
           } else {
+            // the server returns all topK hits at once: page through them here
+            const start = Math.min(offset || 0, entities.length);
+            const end = limit ? start + limit : entities.length;
             setIsEmptyData(false);
-            setSearchData({ ...(data as any), entities });
+            setSearchData({ ...(data as any), entities: entities.slice(start, end) });
             setTotalCount(entities.length);
-            setPageCount(1);
+            setPageCount(limit ? Math.ceil(entities.length / limit) : 1);
           }
           setLoader(false);
         } catch (error: any) {
@@ -255,26 +280,10 @@ const SearchResult = ({ classificationParams, glossaryTypeParams, hideFilters }:
           })()
         }),
         ...(isEmpty(classificationParams || glossaryTypeParams) && {
-          attributes: (() => {
-            const attrParam = searchParams.get("attributes");
-            if (!attrParam) return [];
-            const attrs = findUniqueValues(
-              attrParam.split(",").map((a: string) => a?.trim()).filter(Boolean),
-              defaultColumnsName
-            );
-            // Filter out classic UI column names that are not valid entity attributes
-            const invalidEntityAttrs = ["tag", "selected"];
-            return attrs.filter((a: string) => !invalidEntityAttrs.includes(a));
-          })()
+          attributes: selectedAttributes
         }),
-        limit:
-          searchParams.get("pageLimit") != null
-            ? Number(searchParams.get("pageLimit"))
-            : pageSize,
-        offset:
-          searchParams.get("pageOffset") != null
-            ? Number(searchParams.get("pageOffset"))
-            : pageIndex * pageSize,
+        limit,
+        offset,
         ...(isEmpty(classificationParams || glossaryTypeParams) && {
           relationshipFilters: !isEmpty(relatonshipParams)
             ? searchParamsAPiQuery(relatonshipParams)

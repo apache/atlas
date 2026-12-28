@@ -48,8 +48,8 @@ import static org.apache.atlas.semantic.OpenSearchSemanticStore.SEMANTIC_TEXT_FI
 
 /**
  * OpenSearch setup for semantic search. {@link #run()}, behind {@link OpenSearchSemanticStore#initialize()}, checks
- * the cluster and {@code index.knn} on the JanusGraph vertex index, then ensures the ingest pipeline and the
- * embedding field mapping. {@link #validateConfiguration()} runs in the Semantic Indexer and the repair tool before
+ * the cluster and {@code index.knn} on the JanusGraph vertex index, then ensures the embedding field mapping and,
+ * only once the index accepts the model's vectors, the ingest pipeline. {@link #validateConfiguration()} runs in the Semantic Indexer and the repair tool before
  * they open the graph. The Atlas server only runs the read-only {@link #checkSearchable(int)} on the search path.
  */
 public final class SemanticIndexSetup {
@@ -100,6 +100,12 @@ public final class SemanticIndexSetup {
         if (AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getInt() <= 0) {
             throw new SemanticSearchException(AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getPropertyName() + " must be a positive integer");
         }
+
+        try {
+            SemanticTextBuilder.parseTextAttributes(AtlasConfiguration.SEMANTIC_TEXT_ATTRIBUTES.getStringArray());
+        } catch (IllegalArgumentException e) {
+            throw new SemanticSearchException(e.getMessage());
+        }
     }
 
     /**
@@ -110,8 +116,9 @@ public final class SemanticIndexSetup {
 
         String modelId = selectModelId(sendWithRetry(findDeployedModelsByNameRequest()), modelName(), AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getInt());
 
-        ensureIngestPipeline(modelId);
+        // the pipeline is shared with running indexers: only replace it once the index accepts this model's vectors
         ensureVertexIndexSemanticFields();
+        ensureIngestPipeline(modelId);
 
         return modelId;
     }

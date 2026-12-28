@@ -220,7 +220,9 @@ wait_for_model_deployed() {
   exit 1
 }
 
-# Prints the id of the newest model named model_name in one of the states (comma-separated), or nothing.
+# Prints the id of the newest model named model_name in one of the states (comma-separated), or nothing when there is
+# none. Exits when the lookup itself fails: taking a busy or unreachable OpenSearch for "no model" would register a
+# duplicate model (more storage, and inference memory once deployed).
 find_local_model_id() {
   local url="${1:?OpenSearch URL required}"
   local model_name="${2:?Model name required}"
@@ -229,8 +231,8 @@ find_local_model_id() {
   local states_json
   states_json=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1].split(',')))" "${states}")
 
-  local search_response
-  search_response=$(curl -sf -m "${CURL_MAX_TIME_SEC}" -X POST "${url}/_plugins/_ml/models/_search" \
+  local response
+  if ! response=$(curl -s -m "${CURL_MAX_TIME_SEC}" -w '\n%{http_code}' -X POST "${url}/_plugins/_ml/models/_search" \
     -H "Content-Type: application/json" \
     -d "{
       \"query\": {
@@ -246,23 +248,32 @@ find_local_model_id() {
       },
       \"size\": 1,
       \"sort\": [{ \"created_time\": { \"order\": \"desc\" } }]
-    }" 2>/dev/null || true)
+    }" 2>/dev/null); then
+    echo "Model lookup failed: no answer from ${url}/_plugins/_ml/models/_search" >&2
+    exit 1
+  fi
 
-  if [ -z "${search_response}" ]; then
+  local http_code="${response##*$'\n'}"
+  local body="${response%$'\n'*}"
+
+  # a cluster where no model was ever registered has no model index yet
+  if [ "${http_code}" = "404" ] && [[ "${body}" == *index_not_found_exception* ]]; then
     return 0
+  fi
+  if [[ "${http_code}" != 2* ]]; then
+    echo "Model lookup failed: HTTP ${http_code} from ${url}/_plugins/_ml/models/_search: ${body}" >&2
+    exit 1
   fi
 
   local candidate_id
-  candidate_id=$(echo "${search_response}" | python3 -c "
+  if ! candidate_id=$(echo "${body}" | python3 -c "
 import sys, json
-try:
-    hits = json.load(sys.stdin).get('hits', {}).get('hits', [])
-except Exception:
-    sys.exit(0)
-if not hits:
-    sys.exit(0)
-print(hits[0].get('_id', ''))
-" 2>/dev/null || true)
+hits = json.load(sys.stdin)['hits']['hits']
+print(hits[0]['_id'] if hits else '')
+" 2>/dev/null); then
+    echo "Model lookup failed: unexpected response from ${url}/_plugins/_ml/models/_search: ${body}" >&2
+    exit 1
+  fi
 
   if [ -z "${candidate_id}" ]; then
     return 0
@@ -270,6 +281,10 @@ print(hits[0].get('_id', ''))
 
   local state
   state=$(get_ml_model_state "${url}" "${candidate_id}")
+  if [ -z "${state}" ]; then
+    echo "Model lookup failed: could not read the state of model ${candidate_id} from ${url}/_plugins/_ml/models/${candidate_id}" >&2
+    exit 1
+  fi
   if [[ ",${states}," == *",${state},"* ]]; then
     echo "${candidate_id}"
   fi

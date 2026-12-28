@@ -48,6 +48,32 @@ public class SemanticIndexSetupTest {
     }
 
     @Test
+    public void validateConfigurationFailsOnInvalidTextAttributes() throws Exception {
+        String[] confs = {AtlasConfiguration.SEMANTIC_ENABLED.getPropertyName(), OpenSearchClientFactory.HOSTNAME_CONF,
+                "atlas.graph.index.search.opensearch.create.ext.knn", AtlasConfiguration.SEMANTIC_MODEL_NAME.getPropertyName(),
+                AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getPropertyName(), AtlasConfiguration.SEMANTIC_TEXT_ATTRIBUTES.getPropertyName()};
+        Object[] values   = {true, "localhost", true, "model", 384, "name,hive_table.comment"};
+        Object[] previous = new Object[confs.length];
+
+        for (int i = 0; i < confs.length; i++) {
+            previous[i] = ApplicationProperties.get().getProperty(confs[i]);
+            ApplicationProperties.get().setProperty(confs[i], values[i]);
+        }
+        try {
+            SemanticSearchException e = expectThrows(SemanticSearchException.class, SemanticIndexSetup::validateConfiguration);
+            assertTrue(e.getMessage().contains("[hive_table.comment]"), e.getMessage());
+        } finally {
+            for (int i = 0; i < confs.length; i++) {
+                if (previous[i] == null) {
+                    ApplicationProperties.get().clearProperty(confs[i]);
+                } else {
+                    ApplicationProperties.get().setProperty(confs[i], previous[i]);
+                }
+            }
+        }
+    }
+
+    @Test
     public void parseEmbeddingDimensionFromMappingResponse() {
         String json = "{"
                 + "\"janusgraph_vertex_index\": {"

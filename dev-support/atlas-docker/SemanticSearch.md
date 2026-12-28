@@ -34,7 +34,7 @@ Example graph around the column `customer.email` (boxes are vertices, arrows are
 ┌──────────────────────────┐                                            ┌──────────────────────────┐
 │ AtlasGlossaryTerm "PII"  │   synonyms, related terms, antonyms, ...   │ AtlasGlossaryTerm        │
 │ name, abbreviation,      │ ────────────────────────────────────────── │ "Personal data"          │
-│ description              │                not followed                │                          │
+│ short/long description   │                not followed                │                          │
 └──────────────────────────┘                                            └──────────────────────────┘
             │
             │ r:AtlasGlossarySemanticAssignment  (3) term to entity
@@ -49,19 +49,29 @@ Example graph around the column `customer.email` (boxes are vertices, arrows are
 
 Order of the text, starting at the entity vertex (the numbers match the diagram; 1 is the entity box itself):
 
-1. Type name, then a fixed list of text attributes, in this order: `name`, `displayName`, `description`,
-   `userDescription`, any `<type>.comment` (`hive_table.comment`, `hive_column.comment`), then `qualifiedName`.
-   Small embedding models only read the first ~128-512 tokens (`paraphrase-MiniLM-L3-v2`, used by the dev
-   scripts: 128), so the most meaningful text comes first. Other attributes (`owner`, enums such as
-   `tableType`, SQL text, paths, numbers, maps) are not embedded. References to other entities are edges, not properties, so a column's text doesn't
-   include its table.
+1. Type name, then the attributes listed in `atlas.semantic.text.attributes`, in that order. Default: `name`,
+   `displayName`, `description`, `userDescription`, `comment`, `qualifiedName`. Attributes are matched by name on
+   any type, built-in or custom: `comment` covers `hive_table.comment` and `hive_column.comment`, `name` covers
+   `Asset.name` and `my_type.name`. A type-qualified name (`hive_table.comment`) or an internal property (`__guid`)
+   stops the indexer and the repair tool at startup (and Atlas, when semantic search is enabled). Attributes declared with `indexType: STRING`, such as `Asset.name` (stored as
+   `Asset.__s_name`), are matched too. Small embedding models only read the first ~128-512 tokens
+   (`paraphrase-MiniLM-L3-v2`, used by the dev scripts: 128), so the most meaningful text comes first.
+   **Only the listed attributes are embedded**, whatever the type defines: a custom type's `summary` or `notes`
+   attribute, `owner`, enums such as `tableType`, SQL text, paths, numbers and maps are not, unless their name is
+   added to the list (non-string values are always skipped). Business metadata attributes are stored on the entity
+   vertex as `<businessMetadata>.<attribute>`, so they are matched by name too: with `domain` in the list, the
+   `domain` attribute of any business metadata applied to the entity is embedded. References to other entities are
+   edges, not properties, so a column's text doesn't include its table.
 2. `__classificationsText`, `__labels` and `__customAttributes` (entity vertex properties). Atlas keeps the type
    names and attribute values of all classifications, own and propagated, in `__classificationsText`, so the
    `classifiedAs` edges are not followed.
 3. For each active `r:AtlasGlossarySemanticAssignment` edge (term to entity, read from the entity side; with
    soft delete, removed assignments keep their edge as `DELETED` and are skipped): the term's
-   name, abbreviation and description. At most 100 assigned terms are read per entity (code constant
-   `MAX_GLOSSARY_TERM_COUNT` in `SemanticTextBuilder`), fewer once the text is full; which 100 is up to JanusGraph.
+   name, abbreviation, `shortDescription` and `longDescription`. At most 20 assigned terms are read per entity (code constant
+  `MAX_GLOSSARY_TERM_COUNT` in `SemanticTextBuilder`), fewer once the text is full; which 20 is up to JanusGraph.
+
+A value already in the text is skipped, ignoring case (a `displayName` equal to the `name`, a label equal to the type
+name, ...), so repeats don't use up the few tokens the model reads.
 
 Terms linked to an assigned term (synonyms, related terms, antonyms, preferred terms, replacements,
 translations, ...) are **not** followed. Their text would be one level further from the entity, so a change to
@@ -74,7 +84,7 @@ by `AtlasGlossaryTermAnchor` (glossary to term), `AtlasGlossaryCategoryAnchor` (
 `AtlasGlossaryTermCategorization` (category to term) and `AtlasGlossaryCategoryHierarchyLink` (category to
 sub-category). None of these vertices gets an embedding, so they never appear in semantic results, and the
 text builder doesn't read glossary or category names: a term contributes only its own name, abbreviation and
-description to the entities it is assigned to. Changes to glossaries and categories are ignored.
+short and long descriptions to the entities it is assigned to. Changes to glossaries and categories are ignored.
 
 The entity's own attributes come first so they are never cut by the 8,000-character limit. Once the text is
 full, the builder stops reading more terms.
@@ -88,7 +98,7 @@ Which notifications re-embed what:
 | `RELATIONSHIP_CREATE` / `_DELETE` of `AtlasGlossarySemanticAssignment` (term assigned to / removed from an entity) | the entity end only; needs `atlas.notification.relationships.enabled=true` (below) |
 | `RELATIONSHIP_UPDATE` | nothing (it changes the relationship's own attributes, which are not embedded) |
 | other `RELATIONSHIP_*` | nothing (relationships are edges the text doesn't include) |
-| `ENTITY_UPDATE` of an `AtlasGlossaryTerm` (name, abbreviation, description) | the term's assigned entities, capped (below) |
+| `ENTITY_UPDATE` of an `AtlasGlossaryTerm` (name, abbreviation, short or long description) | the term's assigned entities, capped (below) |
 
 `CLASSIFICATION_*` are needed on their own: adding, updating or removing a classification (directly or by
 propagation) rewrites `__classificationsText` but sends no `ENTITY_UPDATE`.
@@ -171,7 +181,13 @@ on OpenSearch, and so its heap and circuit breakers, bounded, at the cost of thr
 
 JVM settings, like `ATLAS_SERVER_HEAP` / `ATLAS_SERVER_OPTS` for Atlas: `ATLAS_SEMANTIC_INDEXER_HEAP` (default
 `-Xms512m -Xmx1g`) and `ATLAS_SEMANTIC_INDEXER_OPTS` (extra JVM options, empty by default); for repair,
-`ATLAS_SEMANTIC_REPAIR_HEAP` and `ATLAS_SEMANTIC_REPAIR_OPTS`.
+`ATLAS_SEMANTIC_REPAIR_HEAP` and `ATLAS_SEMANTIC_REPAIR_OPTS`. With the HBase storage backend, both scripts add
+`HBASE_CONF_DIR` (default `$ATLAS_HOME/hbase/conf`, or the tarball's `hbase/conf` when `ATLAS_HOME` isn't set) to the
+classpath when it exists, like the Atlas server, for `hbase-site.xml`.
+
+The indexer reads with JanusGraph's database cache off (`atlas.graph.cache.db-cache`, on by default in Atlas):
+Atlas writes the graph from another process, which can't invalidate the indexer's cache, so a cached read could embed
+an older version of an entity.
 
 At startup the indexer waits, retrying every 10 s for up to 30 attempts (5 minutes), while the graph storage backend
 (Postgres, HBase, ...) or OpenSearch is down, or the vertex index doesn't exist yet (Atlas creates it on its first
@@ -233,6 +249,8 @@ atlas.semantic.indexer.kafka.poll.timeout.ms=5000
 atlas.semantic.indexer.kafka.max.poll.records=25
 # max entities re-embedded when one glossary term changes (see "Text we embed")
 atlas.semantic.indexer.max.term.entities=100
+# entity attributes embedded, by name, in this order (default below; see "Text we embed")
+#atlas.semantic.text.attributes=name,displayName,description,userDescription,comment,qualifiedName
 # max time to index one poll, longer and Kafka redelivers it; default 30 min
 atlas.semantic.indexer.kafka.max.poll.interval.ms=1800000
 atlas.semantic.indexer.health.enabled=true
@@ -430,7 +448,7 @@ OpenSearch scan ──► page of entity GUIDs (e.g. "guid-of-customer.email")
 JanusGraph: load entity vertex "customer.email"
     ├─ read its own properties (name, comment, __classificationsText, __labels, ...)
     └─ follow incoming r:AtlasGlossarySemanticAssignment edges (max 100)
-           └─ term vertex "PII": read name, abbreviation, description
+           └─ term vertex "PII": read name, abbreviation, short/long description
                          │
                          ▼
 text = "hive_column customer.email ... Sensitive ... PII ..."
@@ -534,8 +552,9 @@ Content-Type: application/json
   `bigdecimal`, arrays and maps, `__createdBy`, `__modifiedBy`.
 - Values are compared exactly and case-sensitively, as in basic search.
 
-After upgrading to a build that changes the embedding text (field order, skipped properties, glossary terms),
-run `atlas_semantic_repair.sh --all` so that all embeddings are built from the same text.
+After upgrading to a build that changes the embedding text (field order, skipped properties, glossary terms), or
+after changing `atlas.semantic.text.attributes`, run `atlas_semantic_repair.sh --all` so that all embeddings are
+built from the same text.
 
 ---
 
@@ -680,8 +699,9 @@ docker logs -f atlas 2>&1 | grep --line-buffered 'org.apache.atlas.semantic'
 the repository) ensures a local MiniLM model is deployed, under the name the Docker config sets in
 `atlas.semantic.model.name`. When no node has the `ml` role (e.g. the single Docker node), it also sets
 `plugins.ml_commons.only_run_on_ml_node=false`, without which OpenSearch refuses to deploy a model. Everything else is done by the
-Semantic Indexer (and the repair tool) when it starts: it checks `index.knn` on the vertex index, then creates the
-ingest pipeline `atlas-semantic-ingest` and the `atlas_semantic_embedding` knn_vector mapping.
+Semantic Indexer (and the repair tool) when it starts: it checks `index.knn` on the vertex index, adds the
+`atlas_semantic_embedding` knn_vector mapping (or checks its dimension), and only then creates the ingest pipeline
+`atlas-semantic-ingest`, so a misconfigured model never replaces the pipeline a running indexer uses.
 
 **Outbound internet:** OpenSearch nodes download what the model needs, so they must reach the internet (directly or
 through a proxy):

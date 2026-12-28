@@ -27,11 +27,18 @@ LOGBACK_FILE="${ATLAS_SEMANTIC_INDEXER_LOGBACK:-${INDEXER_HOME}/conf/atlas-seman
 ATLAS_SEMANTIC_INDEXER_HEAP="${ATLAS_SEMANTIC_INDEXER_HEAP:--Xms512m -Xmx1g}"
 ATLAS_SEMANTIC_INDEXER_OPTS="${ATLAS_SEMANTIC_INDEXER_OPTS:-}"
 
+# like the Atlas server launcher: hbase-site.xml (HBase storage backend) from HBASE_CONF_DIR, default <ATLAS_HOME>/hbase/conf
+HBASE_CONF_DIR="${HBASE_CONF_DIR:-${ATLAS_HOME:-${INDEXER_HOME}}/hbase/conf}"
+CONF_CLASSPATH="${ATLAS_CONF}:${INDEXER_HOME}/conf"
+if [ -d "${HBASE_CONF_DIR}" ]; then
+  CONF_CLASSPATH="${CONF_CLASSPATH}:${HBASE_CONF_DIR}"
+fi
+
 JVM_OPENS="--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED"
 
 exec java ${ATLAS_SEMANTIC_INDEXER_HEAP} ${ATLAS_SEMANTIC_INDEXER_OPTS} ${JVM_OPENS} \
   -Dlogback.configurationFile="${LOGBACK_FILE}" \
   -Datlas.home="${INDEXER_HOME}" \
   -Datlas.conf="${ATLAS_CONF}" \
-  -cp "${ATLAS_CONF}:${INDEXER_HOME}/conf:${INDEXER_HOME}/lib/*" \
+  -cp "${CONF_CLASSPATH}:${INDEXER_HOME}/lib/*" \
   org.apache.atlas.semantic.indexer.SemanticIndexer "$@"

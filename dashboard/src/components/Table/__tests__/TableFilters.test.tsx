@@ -257,6 +257,31 @@ describe('TableFilter', () => {
 		}
 	});
 
+	it('should hide Save Filter and Download for semantic results only', () => {
+		const store = createMockStore();
+		const renderFor = (search: string) => {
+			window.history.pushState({}, '', `/search/searchResult?${search}`);
+			return render(
+				<TestWrapper store={store}>
+					<TableFilter {...defaultProps} allTableFilters={true} memoizedData={[{ id: '1', name: 'Test' }]} />
+				</TestWrapper>
+			);
+		};
+
+		try {
+			const semantic = renderFor('searchType=semantic&query=customer');
+			expect(screen.queryByText('Save Filter')).toBeNull();
+			expect(screen.queryByText('Download')).toBeNull();
+			semantic.unmount();
+
+			renderFor('searchType=basic&type=hive_table');
+			expect(screen.getByText('Save Filter')).toBeTruthy();
+			expect(screen.getByText('Download')).toBeTruthy();
+		} finally {
+			window.history.pushState({}, '', '/');
+		}
+	});
+
 	it('should show tag modal when rows are selected and classifications filter is enabled', () => {
 		const store = createMockStore();
 		const mockGetSelectedRowModelWithRows = jest.fn(() => ({

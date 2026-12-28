@@ -116,6 +116,7 @@ public class SemanticRepair {
             sslUtil.setSSLContext();
 
             SemanticIndexSetup.validateConfiguration(); // before opening the graph, which may create the vertex index
+            SemanticEntityEmbedder.disableGraphDbCache();
             AtlasJanusGraphDatabase.getGraphInstance();
             AtlasGraph graph = AtlasGraphProvider.getGraphInstance();
 
@@ -193,7 +194,7 @@ public class SemanticRepair {
             try {
                 pageStats = embedder.embed(guids);
             } finally {
-                graph.rollback(); // read-only: close the thread-bound tx so cached vertices don't pile up across pages
+                SemanticEntityEmbedder.endGraphRead(graph); // so cached vertices don't pile up across pages
             }
 
             if (!pageStats.isStoreOverloaded() || System.currentTimeMillis() + overloadRetryWaitMs > deadline) {

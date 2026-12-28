@@ -17,7 +17,11 @@
  */
 package org.apache.atlas.semantic;
 
+import org.apache.atlas.ApplicationProperties;
+import org.apache.atlas.GraphTransactionInterceptor;
+import org.apache.atlas.RequestContext;
 import org.apache.atlas.model.instance.AtlasEntity;
+import org.apache.atlas.repository.graphdb.AtlasGraph;
 import org.apache.atlas.repository.graphdb.AtlasVertex;
 import org.apache.atlas.repository.store.graph.v2.AtlasGraphUtilsV2;
 import org.apache.atlas.semantic.SemanticEntityEmbedder.IndexStats;
@@ -39,7 +43,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotSame;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 public class SemanticEntityEmbedderTest {
     private MockedStatic<AtlasGraphUtilsV2> graphUtils;
@@ -67,6 +74,35 @@ public class SemanticEntityEmbedderTest {
         assertFalse(SemanticEntityEmbedder.isEmbeddableEntityType("__AtlasAuditEntry"));
         assertFalse(SemanticEntityEmbedder.isEmbeddableEntityType(""));
         assertTrue(SemanticEntityEmbedder.isEmbeddableEntityType("DataSet"));
+    }
+
+    @Test
+    public void endGraphReadClearsTheAtlasCachesEvenWhenTheRollbackFails() {
+        AtlasGraph  graph  = mock(AtlasGraph.class);
+        AtlasVertex vertex = mock(AtlasVertex.class);
+        doThrow(new IllegalStateException("graph closed")).when(graph).rollback();
+
+        GraphTransactionInterceptor.addToVertexCache("g1", vertex);
+        RequestContext context = RequestContext.get();
+
+        expectThrows(IllegalStateException.class, () -> SemanticEntityEmbedder.endGraphRead(graph));
+
+        assertNull(GraphTransactionInterceptor.getVertexFromCache("g1"));
+        assertNotSame(RequestContext.get(), context);
+    }
+
+    @Test
+    public void disableGraphDbCacheTurnsOffTheDefaultDbCache() throws Exception {
+        String dbCacheConf = ApplicationProperties.DB_CACHE_CONF.getKey();
+        Object previous    = ApplicationProperties.get().getProperty(dbCacheConf);
+
+        try {
+            SemanticEntityEmbedder.disableGraphDbCache();
+
+            assertFalse(ApplicationProperties.get().getBoolean(dbCacheConf));
+        } finally {
+            ApplicationProperties.get().setProperty(dbCacheConf, previous);
+        }
     }
 
     @Test

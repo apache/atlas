@@ -216,6 +216,43 @@ public class OpenSearchSemanticStoreTest {
     }
 
     @Test
+    public void parseEntityScanPageFailsRetryablyWhenTheSearchTimedOut() {
+        SemanticSearchException e = expectThrows(SemanticSearchException.class,
+                () -> OpenSearchSemanticStore.parseEntityScanPage("{\"timed_out\":true,\"_shards\":{\"total\":3,\"failed\":0},\"hits\":{\"hits\":[]}}"));
+
+        assertTrue(e.isRetryable());
+    }
+
+    @Test
+    public void parseSearchHitsReturnsTheHitsOfAPartialResponse() {
+        String json = "{\"timed_out\":true,\"_shards\":{\"total\":3,\"failed\":1},\"hits\":{\"hits\":[{\"_score\":0.8,\"_source\":{\"__guid\":\"g1\"}}]}}";
+
+        assertEquals(OpenSearchSemanticStore.parseSearchHits(json), Collections.singletonList(new VectorSearchHit("g1", 0.8)));
+    }
+
+    @Test
+    public void initializeLeavesTheIngestPipelineAloneWhenTheIndexRejectsTheModel() throws Exception {
+        String dimensionConf = AtlasConfiguration.SEMANTIC_EMBEDDING_DIMENSION.getPropertyName();
+
+        ApplicationProperties.get().setProperty(dimensionConf, 384);
+        try (FakeOpenSearch openSearch = new FakeOpenSearch("m")) {
+            openSearch.mappedDimension = 768;
+
+            SemanticSearchException e = expectThrows(SemanticSearchException.class, openSearch.store::initialize);
+
+            assertTrue(e.getMessage().contains("dimension is 768"), e.getMessage());
+            assertEquals(openSearch.pipelineWrites.get(), 0);
+
+            openSearch.mappedDimension = 384;
+            openSearch.store.initialize();
+
+            assertEquals(openSearch.pipelineWrites.get(), 1);
+        } finally {
+            ApplicationProperties.get().clearProperty(dimensionConf);
+        }
+    }
+
+    @Test
     public void updateEmbeddingRetriesTheEmbeddingWhileTheCircuitBreakerIsOpen() throws Exception {
         try (FakeOpenSearch openSearch = new FakeOpenSearch("m")) {
             openSearch.breakerOpenSimulations.set(1);
@@ -291,8 +328,10 @@ public class OpenSearchSemanticStoreTest {
         final AtomicInteger           breakerOpenSimulations = new AtomicInteger();
         final AtomicInteger           simulateCalls          = new AtomicInteger();
         final AtomicInteger           updateCalls            = new AtomicInteger();
+        final AtomicInteger           pipelineWrites         = new AtomicInteger();
         final OpenSearchSemanticStore store;
         volatile String               deployedModelId;
+        volatile int                  mappedDimension        = 384;
 
         private final HttpServer server;
         private final String     indexName = OpenSearchSemanticStore.getVertexIndexName();
@@ -320,7 +359,14 @@ public class OpenSearchSemanticStoreTest {
             int    status = 200;
             String response;
 
-            if (path.equals("/_cluster/health")) {
+            if (path.equals("/")) {
+                response = "{\"version\":{\"distribution\":\"opensearch\"}}";
+            } else if (path.equals("/" + indexName) && exchange.getRequestMethod().equals("HEAD")) {
+                response = "";
+            } else if (path.equals("/_ingest/pipeline/" + OpenSearchSemanticStore.SEMANTIC_INGEST_PIPELINE_NAME)) {
+                pipelineWrites.incrementAndGet();
+                response = "{\"acknowledged\":true}";
+            } else if (path.equals("/_cluster/health")) {
                 response = "{}";
             } else if (path.equals("/_ingest/pipeline/" + OpenSearchSemanticStore.SEMANTIC_INGEST_PIPELINE_NAME + "/_simulate")) {
                 simulateCalls.incrementAndGet();
@@ -336,7 +382,7 @@ public class OpenSearchSemanticStoreTest {
             } else if (path.equals("/" + indexName + "/_settings/index.knn")) {
                 response = "{\"" + indexName + "\":{\"settings\":{\"index\":{\"knn\":\"true\"}}}}";
             } else if (path.equals("/" + indexName + "/_mapping")) {
-                response = "{\"" + indexName + "\":{\"mappings\":{\"properties\":{\"" + SEMANTIC_EMBEDDING_FIELD + "\":{\"type\":\"knn_vector\",\"dimension\":384}}}}}";
+                response = "{\"" + indexName + "\":{\"mappings\":{\"properties\":{\"" + SEMANTIC_EMBEDDING_FIELD + "\":{\"type\":\"knn_vector\",\"dimension\":" + mappedDimension + "}}}}}";
             } else if (path.equals("/" + indexName + "/_search")) {
                 Map<String, Object> body    = AtlasJson.fromJson(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8), Map.class);
                 Map<String, Object> neural  = (Map<String, Object>) ((Map<String, Object>) body.get("query")).get("neural");
@@ -356,7 +402,7 @@ public class OpenSearchSemanticStoreTest {
             }
 
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(bytes);
             }
