@@ -165,6 +165,7 @@ public class TestAtlasClassificationDef {
 
         AtlasClassificationDef original = new AtlasClassificationDef("TestClassification", "Test description", "1.0", attrs, superTypes, entityTypes, options);
         original.setGuid("test-guid");
+        original.setSubTypes(new HashSet<>(Arrays.asList("SubType1")));
 
         AtlasClassificationDef copy = new AtlasClassificationDef(original);
 
@@ -172,6 +173,8 @@ public class TestAtlasClassificationDef {
         assertEquals(copy.getDescription(), original.getDescription());
         assertEquals(copy.getTypeVersion(), original.getTypeVersion());
         assertEquals(copy.getSuperTypes(), original.getSuperTypes());
+        assertEquals(copy.getEntityTypes(), original.getEntityTypes());
+        assertEquals(copy.getSubTypes(), original.getSubTypes());
         assertEquals(copy.getGuid(), original.getGuid());
         assertEquals(copy.getAttributeDefs().size(), original.getAttributeDefs().size());
     }

@@ -96,6 +96,8 @@ public class AtlasClassificationDef extends AtlasStructDef implements java.io.Se
         super(other);
 
         setSuperTypes(other != null ? other.getSuperTypes() : null);
+        setEntityTypes(other != null ? other.getEntityTypes() : null);
+        setSubTypes(other != null ? other.getSubTypes() : null);
     }
 
     public Set<String> getSuperTypes() {
