@@ -733,6 +733,35 @@ public class TestAtlasClassificationType {
     }
 
     @Test
+    public void testIsValidValueWithMapValidityPeriods() {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("level", "HIGH");
+        attributes.put("confidentiality", "SECRET");
+
+        Map<String, Object> validPeriod = new HashMap<>();
+        validPeriod.put("startTime", "2018/07/07 04:38:55");
+        validPeriod.put("endTime", "2018/07/08 04:38:55");
+        validPeriod.put("timeZone", "UTC");
+
+        Map<String, Object> validMap = new HashMap<>();
+        validMap.put("typeName", "TestClassification");
+        validMap.put("attributes", attributes);
+        validMap.put("validityPeriods", Collections.singletonList(validPeriod));
+
+        assertTrue(classificationType.isValidValue(validMap));
+
+        Map<String, Object> invalidPeriod = new HashMap<>();
+        invalidPeriod.put("startTime", "2018-07-07 04:38:55"); // wrong date format
+
+        Map<String, Object> invalidMap = new HashMap<>();
+        invalidMap.put("typeName", "TestClassification");
+        invalidMap.put("attributes", attributes);
+        invalidMap.put("validityPeriods", Collections.singletonList(invalidPeriod));
+
+        assertFalse(classificationType.isValidValue(invalidMap));
+    }
+
+    @Test
     public void testIsValidValueWithTimeBoundaries() throws AtlasBaseException {
         when(mockTypeRegistry.getType("string")).thenReturn(new AtlasBuiltInTypes.AtlasStringType());
 

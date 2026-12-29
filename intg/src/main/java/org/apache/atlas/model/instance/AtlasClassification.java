@@ -75,6 +75,68 @@ public class AtlasClassification extends AtlasStruct implements Serializable {
 
     public AtlasClassification(Map map) {
         super(map);
+
+        if (map != null) {
+            Object entityGuid                       = map.get("entityGuid");
+            Object entityStatus                     = map.get("entityStatus");
+            Object propagate                        = map.get("propagate");
+            Object validityPeriods                  = map.get("validityPeriods");
+            Object removePropagationsOnEntityDelete = map.get("removePropagationsOnEntityDelete");
+
+            if (entityGuid != null) {
+                setEntityGuid(entityGuid.toString());
+            }
+
+            if (entityStatus instanceof Status) {
+                setEntityStatus((Status) entityStatus);
+            } else if (entityStatus != null) {
+                setEntityStatus(Status.valueOf(entityStatus.toString()));
+            }
+
+            setPropagate(toBooleanValue(propagate));
+            setRemovePropagationsOnEntityDelete(toBooleanValue(removePropagationsOnEntityDelete));
+
+            if (validityPeriods instanceof List) {
+                List<TimeBoundary> periods = new ArrayList<>();
+
+                for (Object elem : (List<?>) validityPeriods) {
+                    if (elem instanceof TimeBoundary) {
+                        periods.add((TimeBoundary) elem);
+                    } else if (elem instanceof Map) {
+                        Map          periodMap = (Map) elem;
+                        TimeBoundary period    = new TimeBoundary();
+
+                        if (periodMap.get("startTime") != null) {
+                            period.setStartTime(periodMap.get("startTime").toString());
+                        }
+
+                        if (periodMap.get("endTime") != null) {
+                            period.setEndTime(periodMap.get("endTime").toString());
+                        }
+
+                        if (periodMap.get("timeZone") != null) {
+                            period.setTimeZone(periodMap.get("timeZone").toString());
+                        }
+
+                        periods.add(period);
+                    }
+                }
+
+                setValidityPeriods(periods);
+            }
+        }
+    }
+
+    private static Boolean toBooleanValue(Object value) {
+        Boolean ret = null;
+
+        if (value instanceof Boolean) {
+            ret = (Boolean) value;
+        } else if (value != null && ("true".equalsIgnoreCase(value.toString()) || "false".equalsIgnoreCase(value.toString()))) {
+            ret = Boolean.valueOf(value.toString());
+        }
+
+        return ret;
     }
 
     public AtlasClassification(AtlasClassification other) {
