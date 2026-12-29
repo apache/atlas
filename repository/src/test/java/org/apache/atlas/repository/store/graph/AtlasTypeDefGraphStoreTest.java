@@ -18,6 +18,7 @@
 package org.apache.atlas.repository.store.graph;
 
 import com.google.inject.Inject;
+import org.apache.atlas.AtlasErrorCode;
 import org.apache.atlas.RequestContext;
 import org.apache.atlas.TestModules;
 import org.apache.atlas.TestUtilsV2;
@@ -439,6 +440,74 @@ public class AtlasTypeDefGraphStoreTest extends AtlasTestBase {
             assertEquals(created.getEntityDefs(), toCreate.getEntityDefs(), "Entity creation with valid supertype should've succeeded");
         } catch (AtlasBaseException e) {
             fail("Entity creation with valid supertype should've succeeded");
+        }
+    }
+
+    @Test(dependsOnMethods = "testGet")
+    public void testCreateClassificationDefWithSubTypesRejected() {
+        AtlasClassificationDef classificationDef = TestUtilsV2.getSingleClassificationWithName("testAtlas4667CreateWithSubTypes");
+        Set<String>                       subTypes           = new HashSet<>();
+
+        subTypes.add("SomeChild");
+        classificationDef.setSubTypes(subTypes);
+
+        AtlasTypesDef typesDef = new AtlasTypesDef();
+
+        typesDef.getClassificationDefs().add(classificationDef);
+
+        try {
+            typeDefStore.createTypesDef(typesDef);
+            fail("Classification creation with subTypes should have failed");
+        } catch (AtlasBaseException e) {
+            assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.CLASSIFICATIONDEF_SUBTYPES_NOT_ALLOWED);
+        }
+    }
+
+    @Test(dependsOnMethods = "testCreateClassificationDefWithSubTypesRejected")
+    public void testUpdateClassificationDefWithSubTypesRejected() throws AtlasBaseException {
+        final String                 name               = "testAtlas4667UpdateWithSubTypes";
+        List<AtlasClassificationDef> classificationDefs = TestUtilsV2.getClassificationWithName(name);
+        AtlasTypesDef                toCreate           = new AtlasTypesDef(Collections.emptyList(), Collections.emptyList(), classificationDefs, Collections.emptyList());
+
+        typeDefStore.createTypesDef(toCreate);
+
+        AtlasClassificationDef toUpdate = TestUtilsV2.getSingleClassificationWithName(name);
+        Set<String>            subTypes = new HashSet<>();
+
+        subTypes.add("Child");
+        toUpdate.setSubTypes(subTypes);
+
+        try {
+            typeDefStore.updateClassificationDefByName(name, toUpdate);
+            fail("Classification update with subTypes should have failed");
+        } catch (AtlasBaseException e) {
+            assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.CLASSIFICATIONDEF_SUBTYPES_NOT_ALLOWED);
+        }
+    }
+
+    @Test(dependsOnMethods = "testCreateClassificationDefWithSubTypesRejected")
+    public void testUpdateTypesDefWithSubTypesRejected() throws AtlasBaseException {
+        final String                 name               = "testAtlas4667BulkUpdateWithSubTypes";
+        List<AtlasClassificationDef> classificationDefs = TestUtilsV2.getClassificationWithName(name);
+        AtlasTypesDef                toCreate           = new AtlasTypesDef(Collections.emptyList(), Collections.emptyList(), classificationDefs, Collections.emptyList());
+
+        typeDefStore.createTypesDef(toCreate);
+
+        AtlasClassificationDef created = typeDefStore.getClassificationDefByName(name);
+        Set<String>            subTypes = new HashSet<>();
+
+        subTypes.add("Child");
+        created.setSubTypes(subTypes);
+
+        AtlasTypesDef typesToUpdate = new AtlasTypesDef();
+
+        typesToUpdate.getClassificationDefs().add(created);
+
+        try {
+            typeDefStore.updateTypesDef(typesToUpdate);
+            fail("Bulk typedef update with subTypes should have failed");
+        } catch (AtlasBaseException e) {
+            assertEquals(e.getAtlasErrorCode(), AtlasErrorCode.CLASSIFICATIONDEF_SUBTYPES_NOT_ALLOWED);
         }
     }
 
