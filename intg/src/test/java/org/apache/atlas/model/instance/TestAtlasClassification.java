@@ -27,6 +27,7 @@ import org.apache.atlas.type.AtlasTypeRegistry;
 import org.testng.annotations.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -139,6 +140,71 @@ public class TestAtlasClassification {
         assertEquals(originalClassification.getEntityStatus(), copiedClassification.getEntityStatus());
         assertEquals(originalClassification.isPropagate(), copiedClassification.isPropagate());
         assertEquals(originalClassification.getRemovePropagationsOnEntityDelete(), copiedClassification.getRemovePropagationsOnEntityDelete());
+    }
+
+    @Test
+    public void testMapConstructorKeepsClassificationFields() {
+        Map<String, Object> validityPeriod = new HashMap<>();
+        validityPeriod.put("startTime", "2026/01/01 10:00:00");
+        validityPeriod.put("endTime", "2026/12/31 10:00:00");
+        validityPeriod.put("timeZone", "UTC");
+
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("attr1", "value1");
+
+        Map<String, Object> map = new HashMap<>();
+        map.put("typeName", "testType");
+        map.put("attributes", attributes);
+        map.put("entityGuid", "guid123");
+        map.put("entityStatus", "DELETED");
+        map.put("propagate", false);
+        map.put("removePropagationsOnEntityDelete", true);
+        map.put("validityPeriods", Collections.singletonList(validityPeriod));
+
+        AtlasClassification classification = new AtlasClassification(map);
+
+        assertEquals("testType", classification.getTypeName());
+        assertEquals(attributes, classification.getAttributes());
+        assertEquals("guid123", classification.getEntityGuid());
+        assertEquals(Status.DELETED, classification.getEntityStatus());
+        assertEquals(Boolean.FALSE, classification.isPropagate());
+        assertEquals(Boolean.TRUE, classification.getRemovePropagationsOnEntityDelete());
+        assertNotNull(classification.getValidityPeriods());
+        assertEquals(1, classification.getValidityPeriods().size());
+        assertEquals("2026/01/01 10:00:00", classification.getValidityPeriods().get(0).getStartTime());
+        assertEquals("2026/12/31 10:00:00", classification.getValidityPeriods().get(0).getEndTime());
+        assertEquals("UTC", classification.getValidityPeriods().get(0).getTimeZone());
+
+        // absent classification keys keep the defaults
+        Map<String, Object> defaultsMap = new HashMap<>();
+        defaultsMap.put("typeName", "testType");
+        defaultsMap.put("attributes", attributes);
+
+        AtlasClassification defaults = new AtlasClassification(defaultsMap);
+
+        assertNull(defaults.getEntityGuid());
+        assertEquals(Status.ACTIVE, defaults.getEntityStatus());
+        assertNull(defaults.isPropagate());
+        assertNull(defaults.getRemovePropagationsOnEntityDelete());
+        assertNull(defaults.getValidityPeriods());
+
+        // Status instance, string booleans and TimeBoundary elements are also accepted
+        TimeBoundary period = new TimeBoundary("2026/01/01 10:00:00", "2026/12/31 10:00:00", "UTC");
+
+        Map<String, Object> stringMap = new HashMap<>();
+        stringMap.put("typeName", "testType");
+        stringMap.put("attributes", attributes);
+        stringMap.put("entityStatus", Status.PURGED);
+        stringMap.put("propagate", "true");
+        stringMap.put("removePropagationsOnEntityDelete", "false");
+        stringMap.put("validityPeriods", Collections.singletonList(period));
+
+        AtlasClassification fromStrings = new AtlasClassification(stringMap);
+
+        assertEquals(Status.PURGED, fromStrings.getEntityStatus());
+        assertEquals(Boolean.TRUE, fromStrings.isPropagate());
+        assertEquals(Boolean.FALSE, fromStrings.getRemovePropagationsOnEntityDelete());
+        assertEquals(Collections.singletonList(period), fromStrings.getValidityPeriods());
     }
 
     @Test
