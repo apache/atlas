@@ -262,6 +262,27 @@ public class TestAtlasMapType {
     }
 
     @Test
+    public void testAreEqualValuesWithDifferentKeysAndNullValue() {
+        AtlasMapType mapType = new AtlasMapType(stringType, intType);
+
+        Map<String, Integer> map1 = new HashMap<>();
+        map1.put("key1", 100);
+        map1.put("key2", null);
+
+        Map<String, Integer> map2 = new HashMap<>();
+        map2.put("key1", 100);
+        map2.put("key2", null);
+
+        Map<String, Integer> map3 = new HashMap<>();
+        map3.put("key1", 100);
+        map3.put("key3", 300); // key2 replaced by key3
+
+        assertTrue(mapType.areEqualValues(map1, map2, null));
+        assertFalse(mapType.areEqualValues(map1, map3, null));
+        assertFalse(mapType.areEqualValues(map3, map1, null));
+    }
+
+    @Test
     public void testAreEqualValuesWithEmptyMaps() {
         AtlasMapType mapType = new AtlasMapType(stringType, intType);
 

@@ -138,7 +138,7 @@ public class AtlasMapType extends AtlasType {
                         ret = false;
                     } else {
                         for (Object key : map1.keySet()) {
-                            if (!valueType.areEqualValues(map1.get(key), map2.get(key), guidAssignments)) {
+                            if (!map2.containsKey(key) || !valueType.areEqualValues(map1.get(key), map2.get(key), guidAssignments)) {
                                 ret = false;
 
                                 break;
