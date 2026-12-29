@@ -142,7 +142,9 @@ public final class Atlas {
     }
 
     private static void shutdown() {
-        server.stop();
+        if (server != null) {
+            server.stop();
+        }
     }
 
     private static void setApplicationHome() {
