@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -306,6 +307,31 @@ public class TestAtlasArrayType {
 
         assertTrue(arrayType.areEqualValues(set1, set2, null)); // order doesn't matter for sets
         assertFalse(arrayType.areEqualValues(set1, set3, null)); // different size
+    }
+
+    @Test
+    public void testAreEqualValuesWithDoubleSets() {
+        AtlasArrayType arrayType = new AtlasArrayType(new AtlasBuiltInTypes.AtlasDoubleType(), 0, 10, AtlasStructDef.AtlasAttributeDef.Cardinality.SET);
+
+        // 1.0 and 1.000000001 are distinct set elements, but both are within
+        // the double epsilon of 1.0, so each of them matches the same element
+        // of the second set. The 2.0 in the second set has no match, so the
+        // sets are not equal.
+        Set<Double> set1 = new HashSet<>(Arrays.asList(1.0, 1.000000001));
+        Set<Double> set2 = new HashSet<>(Arrays.asList(1.0, 2.0));
+
+        assertFalse(arrayType.areEqualValues(set1, set2, null));
+        assertFalse(arrayType.areEqualValues(set2, set1, null));
+
+        // A matching exists here even though 1.0 is within epsilon of both
+        // elements of the second set, and 1.000000009 is within epsilon of
+        // only the first one. LinkedHashSet keeps the order fixed so the
+        // first element is matched first and then has to be reassigned.
+        Set<Double> set3 = new LinkedHashSet<>(Arrays.asList(1.0, 1.000000009));
+        Set<Double> set4 = new LinkedHashSet<>(Arrays.asList(1.0000000045, 0.9999999955));
+
+        assertTrue(arrayType.areEqualValues(set3, set4, null));
+        assertTrue(arrayType.areEqualValues(set4, set3, null));
     }
 
     @Test
