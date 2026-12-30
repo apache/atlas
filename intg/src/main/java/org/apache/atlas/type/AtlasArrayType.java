@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -469,21 +470,23 @@ public class AtlasArrayType extends AtlasType {
             Set<?> set1 = getSetFromValue(val1);
             Set<?> set2 = getSetFromValue(val2);
 
-            if (set1.size() != set2.size()) {
+            if (set1 == null || set2 == null || set1.size() != set2.size()) {
                 ret = false;
             } else {
-                for (Object elem1 : set1) {
-                    boolean foundInSet2 = false;
+                // Each element of set1 must match a distinct element of set2.
+                // Element equality is not always exact (for example, double
+                // values within an epsilon are equal), so one element of set2
+                // can be equal to more than one element of set1. A plain
+                // "found a match" check would then report unequal sets as
+                // equal, leaving the remaining element of set2 unmatched.
+                List<Object> list1     = new ArrayList<>(set1);
+                List<Object> list2     = new ArrayList<>(set2);
+                int[]        matchedTo = new int[list2.size()];
 
-                    for (Object elem2 : set2) {
-                        if (elementType.areEqualValues(elem1, elem2, guidAssignments)) {
-                            foundInSet2 = true;
+                Arrays.fill(matchedTo, -1);
 
-                            break;
-                        }
-                    }
-
-                    if (!foundInSet2) {
+                for (int i = 0; i < list1.size(); i++) {
+                    if (!matchElement(i, new boolean[list2.size()], list1, list2, matchedTo, guidAssignments)) {
                         ret = false;
 
                         break;
@@ -493,6 +496,28 @@ public class AtlasArrayType extends AtlasType {
         }
 
         return ret;
+    }
+
+    // Tries to match list1.get(idx1) to an element of list2 that is not
+    // already matched to another element of list1, reassigning earlier
+    // matches when needed. matchedTo[j] holds the index in list1 matched
+    // to list2.get(j), or -1 if list2.get(j) is still unmatched.
+    private boolean matchElement(int idx1, boolean[] visited, List<Object> list1, List<Object> list2, int[] matchedTo, Map<String, String> guidAssignments) {
+        for (int j = 0; j < list2.size(); j++) {
+            if (visited[j] || !elementType.areEqualValues(list1.get(idx1), list2.get(j), guidAssignments)) {
+                continue;
+            }
+
+            visited[j] = true;
+
+            if (matchedTo[j] == -1 || matchElement(matchedTo[j], visited, list1, list2, matchedTo, guidAssignments)) {
+                matchedTo[j] = idx1;
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private boolean areEqualLists(Object val1, Object val2, Map<String, String> guidAssignments) {
