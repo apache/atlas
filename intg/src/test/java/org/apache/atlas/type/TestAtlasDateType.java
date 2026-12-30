@@ -46,7 +46,10 @@ public class TestAtlasDateType {
             (double) -1, BigInteger.valueOf(-1), BigDecimal.valueOf(-1), "-1",
     };
 
-    private final Object[] invalidValues = {"12ab", "abcd", "-12ab", };
+    private final Object[] invalidValues = {"12ab", "abcd", "-12ab",
+            "2026-02-30T00:00:00.000Z", "2026-13-01T00:00:00.000Z",
+            "2026-01-01T25:00:00.000Z", "2026-01-01T00:00:00.000Zjunk",
+            "2026-01-01T00:00:00.123456Z", "2026-01-01T00:00:00.000Z ", };
 
     private final Date   now    = new Date();
     private final String strNow = AtlasBaseTypeDef.getDateFormatter().format(now);
@@ -95,6 +98,8 @@ public class TestAtlasDateType {
         assertEquals(dateType.getNormalizedValue(now), now, "value=" + now);
         assertNotNull(dateType.getNormalizedValue(strNow), "value=" + strNow);
         assertEquals(dateType.getNormalizedValue(now), now, "value=" + now);
+        assertEquals(dateType.getNormalizedValue("2024-02-29T00:00:00.000Z"),
+                new Date(1709164800000L), "leap day");
 
         for (Object value : negativeValues) {
             Date normalizedValue = dateType.getNormalizedValue(value);

@@ -26,10 +26,13 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.text.ParseException;
+import java.text.DateFormat;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TimeZone;
 
 import static org.apache.atlas.model.typedef.AtlasBaseTypeDef.SERVICE_TYPE_ATLAS_CORE;
 
@@ -642,6 +645,15 @@ public class AtlasBuiltInTypes {
     public static class AtlasDateType extends AtlasType {
         private static final Date DEFAULT_VALUE = new Date(0);
 
+        private static final ThreadLocal<DateFormat> STRICT_DATE_FORMAT = ThreadLocal.withInitial(() -> {
+            DateFormat ret = new SimpleDateFormat(AtlasBaseTypeDef.SERIALIZED_DATE_FORMAT_STR);
+
+            ret.setTimeZone(TimeZone.getTimeZone("UTC"));
+            ret.setLenient(false);
+
+            return ret;
+        });
+
         public AtlasDateType() {
             super(AtlasBaseTypeDef.ATLAS_TYPE_DATE, TypeCategory.PRIMITIVE, SERVICE_TYPE_ATLAS_CORE);
         }
@@ -672,16 +684,20 @@ public class AtlasBuiltInTypes {
                 } else if (obj instanceof Number) {
                     return new Date(((Number) obj).longValue());
                 } else {
-                    try {
-                        return AtlasBaseTypeDef.getDateFormatter().parse(obj.toString());
-                    } catch (ParseException excp) {
-                        try { // try to read it as a number
-                            long longDate = Long.parseLong(obj.toString());
+                    String        strValue   = obj.toString();
+                    ParsePosition pos        = new ParsePosition(0);
+                    Date          parsedDate = STRICT_DATE_FORMAT.get().parse(strValue, pos);
 
-                            return new Date(longDate);
-                        } catch (NumberFormatException e) {
-                            // ignore
-                        }
+                    if (parsedDate != null && pos.getIndex() == strValue.length()) {
+                        return parsedDate;
+                    }
+
+                    try { // try to read it as a number
+                        long longDate = Long.parseLong(strValue);
+
+                        return new Date(longDate);
+                    } catch (NumberFormatException e) {
+                        // ignore
                     }
                 }
             }
