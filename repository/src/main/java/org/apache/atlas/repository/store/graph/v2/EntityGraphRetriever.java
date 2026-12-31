@@ -326,6 +326,10 @@ public class EntityGraphRetriever {
         return AtlasAuthorizationUtils.isAccessAllowed(new AtlasEntityAccessRequest(typeRegistry, AtlasPrivilege.ENTITY_READ, entityHeader));
     }
 
+    public void scrubEntityHeader(AtlasEntityHeader entityHeader) {
+        AtlasAuthorizationUtils.scrubEntityHeader(entityHeader, typeRegistry);
+    }
+
     public Map<String, Map<String, Object>> getBusinessMetadata(AtlasVertex entityVertex) throws AtlasBaseException {
         Map<String, Map<String, Object>>                 ret            = null;
         String                                           entityTypeName = getTypeName(entityVertex);
