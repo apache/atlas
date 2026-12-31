@@ -56,7 +56,7 @@ public class SelectClauseProjections {
 
         attributeSearchResult.setName(Arrays.stream(selectClauseInfo.getLabels()).collect(Collectors.toList()));
 
-        attributeSearchResult.setValues(getProjectionRows(resultList, selectClauseInfo, entityRetriever));
+        attributeSearchResult.setValues(getProjectionRows(resultList, selectClauseInfo, entityRetriever, true));
 
         ret.setAttributes(attributeSearchResult);
 
@@ -73,7 +73,7 @@ public class SelectClauseProjections {
         List<List<Object>> values = new ArrayList<>();
 
         for (Collection<AtlasVertex> value : resultMap.values()) {
-            List<List<Object>> projectionRows = getProjectionRows(value, selectClauseInfo, entityRetriever);
+            List<List<Object>> projectionRows = getProjectionRows(value, selectClauseInfo, entityRetriever, false);
 
             values.addAll(projectionRows);
         }
@@ -105,7 +105,7 @@ public class SelectClauseProjections {
         return values.subList(startIndex, endIndex);
     }
 
-    private static List<List<Object>> getProjectionRows(final Collection<AtlasVertex> allVertices, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever) throws AtlasBaseException {
+    private static List<List<Object>> getProjectionRows(final Collection<AtlasVertex> allVertices, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever, final boolean emptyAggregateWhenNoReadable) throws AtlasBaseException {
         // only vertices the user can read (ENTITY_READ) are projected/aggregated; the others are redacted below
         List<AtlasVertex>       vertices = new ArrayList<>();
         List<AtlasEntityHeader> denied   = new ArrayList<>();
@@ -167,8 +167,8 @@ public class SelectClauseProjections {
             for (AtlasEntityHeader header : denied) {
                 ret.add(getRedactedRow(header, selectClauseComposer, entityRetriever));
             }
-        } else if (ret.isEmpty()) {
-            // Matched entities may all be unreadable (vertices empty); still return one aggregate row
+        } else if (ret.isEmpty() && emptyAggregateWhenNoReadable) {
+            // Whole result set: matched entities may all be unreadable; still return one aggregate row
             ret.add(buildEmptyAggregateRow(selectClauseComposer));
         }
 
