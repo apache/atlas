@@ -27,11 +27,26 @@
           "attributes":            [ ".*" ]
         }
       ]
+    },
+    "HIVE_COLUMN_NONE": {
+      "entityPermissions": [
+        {
+          "privileges":            [ "entity-read" ],
+          "entityTypes":           [ "hive_column" ],
+          "entityIds":             [ ".*no_such_entity_id.*" ],
+          "classifications":       [ ".*" ],
+          "entityClassifications": [ ".*" ],
+          "labels":                [ ".*" ],
+          "businessMetadata":      [ ".*" ],
+          "attributes":            [ ".*" ]
+        }
+      ]
     }
   },
   "userRoles": {
-    "admin_user":      [ "ADMIN" ],
-    "restricted_user": [ "CUSTOMER_ID_READER" ]
+    "admin_user":       [ "ADMIN" ],
+    "restricted_user":  [ "CUSTOMER_ID_READER" ],
+    "no_column_reader": [ "HIVE_COLUMN_NONE" ]
   },
   "groupRoles": {}
 }

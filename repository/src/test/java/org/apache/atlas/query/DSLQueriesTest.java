@@ -70,6 +70,7 @@ public class DSLQueriesTest extends BasicTestSetup {
 
     private static final String ADMIN_USER                  = "admin_user";
     private static final String RESTRICTED_USER             = "restricted_user";
+    private static final String NO_COLUMN_READER_USER       = "no_column_reader";
     private static final String AUTHZ_POLICY_FILE_PROPERTY = "atlas.authorizer.simple.authz.policy.file";
 
     @Inject
@@ -218,6 +219,15 @@ public class DSLQueriesTest extends BasicTestSetup {
 
         assertEquals(select("hive_column select count()"), Collections.singletonList(Collections.singletonList(2)));
         assertEquals(select("hive_column select min(hive_column.name), max(hive_column.name)"), Collections.singletonList(Arrays.asList("customer_id", "customer_id")));
+    }
+
+    @Test
+    public void selectAggregatesReturnZeroWhenNoMatchedEntitiesAreReadable() throws AtlasBaseException {
+        loginAs(NO_COLUMN_READER_USER);
+
+        assertEquals(select("hive_column select count()"), Collections.singletonList(Collections.singletonList(0)));
+        assertEquals(select("hive_column select min(hive_column.name), max(hive_column.name)"),
+                Collections.singletonList(Arrays.asList("", "")));
     }
 
     @Test

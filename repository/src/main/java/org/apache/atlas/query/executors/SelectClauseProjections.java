@@ -167,9 +167,30 @@ public class SelectClauseProjections {
             for (AtlasEntityHeader header : denied) {
                 ret.add(getRedactedRow(header, selectClauseComposer, entityRetriever));
             }
+        } else if (ret.isEmpty()) {
+            // Matched entities may all be unreadable (vertices empty); still return one aggregate row
+            ret.add(buildEmptyAggregateRow(selectClauseComposer));
         }
 
         return ret;
+    }
+
+    private static List<Object> buildEmptyAggregateRow(final SelectClauseComposer selectClauseComposer) {
+        List<Object> row = new ArrayList<>();
+
+        for (int idx = 0; idx < selectClauseComposer.getLabels().length; idx++) {
+            if (selectClauseComposer.isCountIdx(idx)) {
+                row.add(0);
+            } else if (selectClauseComposer.isSumIdx(idx)) {
+                row.add(0);
+            } else if (selectClauseComposer.isMinIdx(idx) || selectClauseComposer.isMaxIdx(idx)) {
+                row.add(StringUtils.EMPTY);
+            } else {
+                row.add(StringUtils.EMPTY);
+            }
+        }
+
+        return row;
     }
 
     private static List<Object> getRedactedRow(final AtlasEntityHeader header, final SelectClauseComposer selectClauseComposer, final EntityGraphRetriever entityRetriever) {
